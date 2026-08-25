@@ -1,0 +1,50 @@
+# Default configuration for the algorithmic trading interface.
+
+# Universe used when --tickers isn't passed on the CLI: a small basket of
+# liquid large-caps across sectors, kept short so runs stay fast.
+default_universe:
+  - AAPL
+  - MSFT
+  - GOOGL
+  - AMZN
+  - NVDA
+  - META
+  - JPM
+  - JNJ
+  - PG
+  - XOM
+  - KO
+  - WMT
+  - DIS
+  - V
+  - HD
+  - PFE
+  - CSCO
+  - INTC
+  - T
+  - BA
+
+# How much historical daily data to pull for indicators/backtesting.
+history_period: "2y"
+history_interval: "1d"
+
+# Screener: how many candidates to carry through to signals/allocation.
+screener:
+  max_candidates: 8
+  min_avg_dollar_volume: 5000000   # filters out illiquid names
+
+# Signal thresholds (rule-based).
+signals:
+  rsi_oversold: 30
+  rsi_overbought: 70
+
+# Forecast horizon in trading days.
+forecast_horizon_days: 5
+
+# Backtest window (trailing days used for the historical simulation).
+backtest_lookback_days: 252
+
+# Local cache + paper-trade state storage.
+cache_dir: ".cache/market_data"
+paper_state_path: ".cache/paper_state.json"
+report_dir: "reports"
