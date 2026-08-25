@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Results — Algorithmic Trading Interface</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <h1>Results</h1>
+  <p class="subtitle">Capital: ${{ "%.2f"|format(data.capital) }}</p>
+
+  <h2>Candidates &amp; Signals</h2>
+  <table>
+    <thead>
+      <tr><th>Ticker</th><th>Price</th><th>Signal</th><th>Score</th><th>RSI(14)</th><th>63d Momentum</th></tr>
+    </thead>
+    <tbody>
+      {% for c in data.candidates %}
+      <tr>
+        <td>{{ c.ticker }}</td>
+        <td>${{ "%.2f"|format(c.price) }}</td>
+        <td class="signal-{{ c.signal }}">{{ c.signal }}</td>
+        <td>{{ "%.1f"|format(c.score) }}</td>
+        <td>{{ "%.1f"|format(c.rsi_14) }}</td>
+        <td>{{ "%.1f"|format(c.momentum_63d * 100) }}%</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">No candidates passed screening.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Allocation</h2>
+  {% if data.allocation.positions %}
+  <table>
+    <thead><tr><th>Ticker</th><th>Shares</th><th>Price</th><th>Cost</th></tr></thead>
+    <tbody>
+      {% for p in data.allocation.positions %}
+      <tr>
+        <td>{{ p.ticker }}</td>
+        <td>{{ p.shares }}</td>
+        <td>${{ "%.2f"|format(p.price) }}</td>
+        <td>${{ "%.2f"|format(p.cost) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No buy signals — capital held in cash.</p>
+  {% endif %}
+  <p>Cash remaining: ${{ "%.2f"|format(data.allocation.cash_remaining) }}</p>
+
+  <h2>Backtest (historical simulation)</h2>
+  <div class="metrics-grid">
+    <div class="metric-card"><div class="label">Total Return</div><div class="value">{{ "%.2f"|format(data.backtest.total_return * 100) }}%</div></div>
+    <div class="metric-card"><div class="label">CAGR</div><div class="value">{{ "%.2f"|format(data.backtest.cagr * 100) }}%</div></div>
+    <div class="metric-card"><div class="label">Sharpe</div><div class="value">{{ "%.2f"|format(data.backtest.sharpe) }}</div></div>
+    <div class="metric-card"><div class="label">Max Drawdown</div><div class="value">{{ "%.2f"|format(data.backtest.max_drawdown * 100) }}%</div></div>
+    <div class="metric-card"><div class="label">Win Rate</div><div class="value">{{ "%.2f"|format(data.backtest.win_rate * 100) }}%</div></div>
+  </div>
+
+  <img class="chart" src="{{ url_for('report_file', filename=chart_filename) }}" alt="Equity curve and allocation chart">
+
+  <h2>Forecasts</h2>
+  <table>
+    <thead><tr><th>Ticker</th><th>Last Close</th><th>Expected Return</th></tr></thead>
+    <tbody>
+      {% for ticker, f in data.forecasts.items() %}
+      <tr>
+        <td>{{ ticker }}</td>
+        <td>${{ "%.2f"|format(f.last_close) }}</td>
+        <td>{{ "%+.2f"|format(f.expected_return * 100) }}%</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if data.paper_portfolio %}
+  <h2>Paper Trading (forward simulation)</h2>
+  <p>Cash: ${{ "%.2f"|format(data.paper_portfolio.cash) }}</p>
+  <p>Positions: {{ data.paper_portfolio.positions }}</p>
+  {% if data.paper_portfolio.equity_curve %}
+  <p>Latest equity: ${{ "%.2f"|format(data.paper_portfolio.equity_curve[-1]) }} (over {{ data.paper_portfolio.equity_curve|length }} recorded day(s))</p>
+  {% endif %}
+  {% endif %}
+
+  <a class="back-link" href="{{ url_for('index') }}">&larr; Run again</a>
+</body>
+</html>

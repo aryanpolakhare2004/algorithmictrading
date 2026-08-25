@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Algorithmic Trading Interface</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <h1>Algorithmic Trading Interface</h1>
+  <p class="subtitle">Enter an amount of capital to screen, analyze, backtest, and forecast a strategy.</p>
+
+  {% if error %}
+    <p class="error">{{ error }}</p>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('run_form') }}">
+    <label for="capital">Capital ($)</label>
+    <input type="number" id="capital" name="capital" min="1" step="0.01" placeholder="10000" required>
+
+    <label for="tickers">Tickers (comma-separated, optional)</label>
+    <input type="text" id="tickers" name="tickers" placeholder="AAPL,MSFT,NVDA (leave blank for default universe of {{ default_universe|length }} tickers)">
+
+    <label>
+      <input type="checkbox" name="advance_day"> Also advance the persisted paper-trading portfolio by one day
+    </label>
+
+    <button type="submit">Run</button>
+  </form>
+
+  <p style="margin-top: 2rem; color: #999; font-size: 0.85rem;">
+    JSON API available at <code>POST /api/run</code> with body <code>{"capital": 10000, "tickers": ["AAPL","MSFT"], "advance_day": false}</code>.
+  </p>
+</body>
+</html>
