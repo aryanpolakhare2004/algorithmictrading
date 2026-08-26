@@ -32,5 +32,6 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     ).average_true_range()
 
     out["avg_dollar_volume_20"] = (close * out["volume"]).rolling(20).mean()
+    out["momentum_63d"] = close / close.shift(63) - 1
 
     return out

@@ -1,27 +1,38 @@
 """Event-driven day-by-day backtest of the rule-based signal strategy.
 
-Walks the trailing `lookback_days` of each candidate's indicator history in
-lockstep. Each day: existing positions with a "sell" signal are liquidated,
-and available cash is split evenly across tickers currently signaling "buy"
-that aren't already held. Equity (cash + mark-to-market positions) is recorded
+Unlike a naive backtest that only ever trades the stocks the screener likes
+*today*, this walks the trailing `lookback_days` across the whole universe
+and re-runs the screener's filter+rank logic on every single day
+(`rank_eligible_tickers`), so the "buy" pool changes over time exactly as it
+would have looked at each point in history. Each day: existing positions with
+a "sell" signal are liquidated, and available cash is split evenly across
+tickers that are both currently eligible (screened) and signaling "buy" and
+aren't already held. Equity (cash + mark-to-market positions) is recorded
 daily to build the equity curve used for metrics.
+
+Buy/sell signals use the exact same scoring formula as the live "today"
+signal (models.signals.score_row), so backtested trades aren't a
+re-implementation of that rule - they're driven by it directly.
 """
 
 import pandas as pd
 
-from ..analysis.screener import Candidate
+from ..analysis.screener import rank_eligible_tickers
+from ..models.signals import score_row
 from .metrics import Metrics, compute_metrics
 from .portfolio import Portfolio
 
 
 def run_backtest(
-    candidates: list[Candidate],
+    indicator_frames: dict[str, pd.DataFrame],
     capital: float,
     lookback_days: int,
+    min_avg_dollar_volume: float,
+    max_candidates: int,
     rsi_oversold: float,
     rsi_overbought: float,
 ) -> tuple[Metrics, list[float]]:
-    aligned = _align_indicator_frames(candidates, lookback_days)
+    aligned = _align_indicator_frames(indicator_frames, lookback_days)
     if not aligned:
         return compute_metrics([capital]), [capital]
 
@@ -34,15 +45,18 @@ def run_backtest(
         for ticker in list(portfolio.positions):
             if ticker not in aligned:
                 continue
-            signal = _signal_on_day(aligned[ticker], date, rsi_oversold, rsi_overbought)
+            signal, _ = score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought)
             if signal == "sell":
                 portfolio.sell(ticker, portfolio.positions[ticker], day_prices[ticker])
 
+        eligible_today = rank_eligible_tickers(
+            aligned, date, capital=capital, min_avg_dollar_volume=min_avg_dollar_volume, max_candidates=max_candidates
+        )
         buy_candidates = [
             ticker
-            for ticker, df in aligned.items()
+            for ticker in eligible_today
             if ticker not in portfolio.positions
-            and _signal_on_day(df, date, rsi_oversold, rsi_overbought) == "buy"
+            and score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought)[0] == "buy"
         ]
         if buy_candidates and portfolio.cash > 0:
             budget = portfolio.cash / len(buy_candidates)
@@ -57,13 +71,13 @@ def run_backtest(
     return metrics, portfolio.equity_curve
 
 
-def _align_indicator_frames(candidates: list[Candidate], lookback_days: int) -> dict[str, pd.DataFrame]:
+def _align_indicator_frames(indicator_frames: dict[str, pd.DataFrame], lookback_days: int) -> dict[str, pd.DataFrame]:
     aligned = {}
-    for c in candidates:
-        df = c.indicators.dropna(subset=["sma_50", "rsi_14", "macd_diff"])
-        if df.empty:
+    for ticker, df in indicator_frames.items():
+        clean = df.dropna(subset=["sma_50", "rsi_14", "macd_diff", "momentum_63d", "avg_dollar_volume_20"])
+        if clean.empty:
             continue
-        aligned[c.ticker] = df.tail(lookback_days)
+        aligned[ticker] = clean.tail(lookback_days)
 
     if not aligned:
         return {}
@@ -73,22 +87,3 @@ def _align_indicator_frames(candidates: list[Candidate], lookback_days: int) -> 
         common_index = df.index if common_index is None else common_index.intersection(df.index)
 
     return {ticker: df.loc[common_index] for ticker, df in aligned.items()}
-
-
-def _signal_on_day(df: pd.DataFrame, date, rsi_oversold: float, rsi_overbought: float) -> str:
-    row = df.loc[date]
-    score = 0.0
-
-    if row["rsi_14"] <= rsi_oversold:
-        score += 1
-    elif row["rsi_14"] >= rsi_overbought:
-        score -= 1
-
-    score += 1 if row["macd_diff"] > 0 else -1
-    score += 1 if row["close"] > row["sma_50"] else -1
-
-    if score >= 2:
-        return "buy"
-    if score <= -2:
-        return "sell"
-    return "hold"

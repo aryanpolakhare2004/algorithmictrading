@@ -4,6 +4,7 @@ backtest -> forecast -> (optional) paper-trade advance -> report.
 
 from dataclasses import dataclass
 
+from .analysis.indicators import add_indicators
 from .analysis.screener import Candidate, build_candidates
 from .backtest.engine import run_backtest
 from .backtest.metrics import Metrics
@@ -33,12 +34,16 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     history = get_universe_history(
         universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
     )
+    indicator_frames = {ticker: add_indicators(df) for ticker, df in history.items() if len(df) >= 60}
+
+    min_avg_dollar_volume = settings["screener"]["min_avg_dollar_volume"]
+    max_candidates = settings["screener"]["max_candidates"]
 
     candidates = build_candidates(
-        history,
+        indicator_frames,
         capital=capital,
-        min_avg_dollar_volume=settings["screener"]["min_avg_dollar_volume"],
-        max_candidates=settings["screener"]["max_candidates"],
+        min_avg_dollar_volume=min_avg_dollar_volume,
+        max_candidates=max_candidates,
     )
 
     rsi_oversold = settings["signals"]["rsi_oversold"]
@@ -50,9 +55,11 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     allocation = allocate(signals, prices, capital)
 
     backtest_metrics, equity_curve = run_backtest(
-        candidates,
+        indicator_frames,
         capital=capital,
         lookback_days=settings["backtest_lookback_days"],
+        min_avg_dollar_volume=min_avg_dollar_volume,
+        max_candidates=max_candidates,
         rsi_oversold=rsi_oversold,
         rsi_overbought=rsi_overbought,
     )
