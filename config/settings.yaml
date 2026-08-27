@@ -53,3 +53,7 @@ report_dir: "reports"
 # reuses forecast_horizon_days above - both mean "how many trading days ahead."
 ml_model_path: ".cache/ml_model.joblib"
 ml_test_frac: 0.2
+
+# Mean-variance portfolio optimization (models/portfolio_optimizer.py).
+optimization_lookback_days: 126
+max_weight_per_position: 0.4

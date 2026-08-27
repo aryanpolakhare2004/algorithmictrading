@@ -13,6 +13,7 @@ from .data.fetch import get_universe_history
 from .models import ml_signals
 from .models.allocation import Allocation, allocate
 from .models.forecast import Forecast, forecast_all
+from .models.portfolio_optimizer import compute_returns, optimize_weights
 from .models.signals import SignalResult, score_all
 from .papertrade import state as paper_state
 from .papertrade.engine import advance_day
@@ -94,7 +95,18 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     signals = score_all(candidates, rsi_oversold, rsi_overbought, ml_bundle)
 
     prices = {c.ticker: c.last_close for c in candidates}
-    allocation = allocate(signals, prices, capital)
+
+    buy_tickers = [s.ticker for s in signals if s.signal == "buy"]
+    weights = None
+    if len(buy_tickers) >= 2:
+        candidates_by_ticker = {c.ticker: c for c in candidates}
+        buy_returns = compute_returns(
+            {ticker: candidates_by_ticker[ticker].indicators["close"] for ticker in buy_tickers},
+            settings["optimization_lookback_days"],
+        )
+        weights = optimize_weights(buy_returns, settings["max_weight_per_position"]) or None
+
+    allocation = allocate(signals, prices, capital, weights=weights)
 
     backtest_metrics, equity_curve = run_backtest(
         indicator_frames,
@@ -105,6 +117,8 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
         rsi_oversold=rsi_oversold,
         rsi_overbought=rsi_overbought,
         ml_bundle=ml_bundle,
+        optimization_lookback_days=settings["optimization_lookback_days"],
+        max_weight_per_position=settings["max_weight_per_position"],
     )
 
     closes = {c.ticker: c.indicators["close"] for c in candidates}
@@ -113,7 +127,15 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     paper_portfolio = None
     if advance_paper_day:
         paper_portfolio = paper_state.load_or_init(settings["paper_state_path"], capital)
-        paper_portfolio = advance_day(paper_portfolio, candidates, rsi_oversold, rsi_overbought, ml_bundle)
+        paper_portfolio = advance_day(
+            paper_portfolio,
+            candidates,
+            rsi_oversold,
+            rsi_overbought,
+            ml_bundle,
+            optimization_lookback_days=settings["optimization_lookback_days"],
+            max_weight_per_position=settings["max_weight_per_position"],
+        )
         paper_state.save(settings["paper_state_path"], paper_portfolio)
 
     return PipelineResult(

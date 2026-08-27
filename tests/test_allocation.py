@@ -35,3 +35,15 @@ def test_unaffordable_ticker_gets_zero_shares_and_no_position():
     alloc = allocate(signals, prices={"BRK.A": 500000.0}, capital=1000)
     assert alloc.positions == []
     assert alloc.cash_remaining == 1000
+
+
+def test_explicit_weights_override_equal_split():
+    signals = [_signal("AAPL", "buy"), _signal("MSFT", "buy")]
+    prices = {"AAPL": 100.0, "MSFT": 100.0}
+    weights = {"AAPL": 0.8, "MSFT": 0.2}
+
+    alloc = allocate(signals, prices, capital=1000, weights=weights)
+
+    by_ticker = {p.ticker: p for p in alloc.positions}
+    assert by_ticker["AAPL"].shares == 8  # 800 budget / 100
+    assert by_ticker["MSFT"].shares == 2  # 200 budget / 100

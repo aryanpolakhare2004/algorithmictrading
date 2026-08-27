@@ -25,12 +25,13 @@ def print_summary(result: PipelineResult, capital: float) -> None:
             f"{c.rsi_14:>8.1f}{c.momentum_63d:>9.1%}"
         )
 
-    print("\n=== Allocation ===")
+    print("\n=== Allocation (mean-variance optimized) ===")
     if not result.allocation.positions:
         print("No buy signals - capital held in cash.")
     else:
         for p in result.allocation.positions:
-            print(f"{p.ticker:<8}{p.shares:>6} shares @ ${p.price:>8.2f} = ${p.cost:>10.2f}")
+            weight = p.cost / result.allocation.capital
+            print(f"{p.ticker:<8}{p.shares:>6} shares @ ${p.price:>8.2f} = ${p.cost:>10.2f}  ({weight:>5.1%})")
     print(f"Cash remaining: ${result.allocation.cash_remaining:,.2f}")
 
     m = result.backtest_metrics

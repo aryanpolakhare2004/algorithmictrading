@@ -90,6 +90,43 @@ def test_backtest_excludes_illiquid_ticker_from_buying():
     assert equity_curve == [10000] * n
 
 
+def test_backtest_splits_same_day_buys_by_weight_not_sequential_cash_depletion():
+    # Regression test: two tickers signaling "buy" on the same day must each
+    # get their budget computed against the ORIGINAL cash pool for that
+    # rebalance, not against whatever cash is left after buying the ticker
+    # processed just before them in the loop.
+    n = 40
+    growth = 1.01
+    closes_a = [100.0 * (growth**i) for i in range(n)]
+    closes_b = [50.0 * (growth**i) for i in range(n)]  # same % growth, different price scale
+    sma_50_a = [c * 0.95 for c in closes_a]
+    sma_50_b = [c * 0.95 for c in closes_b]
+    rsi = [50.0] * n
+    macd_diff = [1.0] * n
+
+    frames = {
+        "AAA": _frame(n, closes_a, sma_50_a, rsi, macd_diff),
+        "BBB": _frame(n, closes_b, sma_50_b, rsi, macd_diff),
+    }
+
+    capital = 10000
+    metrics, equity_curve = run_backtest(
+        frames,
+        capital=capital,
+        lookback_days=n,
+        min_avg_dollar_volume=1_000_000,
+        max_candidates=8,
+        rsi_oversold=30,
+        rsi_overbought=70,
+    )
+
+    expected_growth = closes_a[-1] / closes_a[0]
+    # If capital were correctly split ~evenly and fully invested, equity grows
+    # by ~expected_growth. The sequential-cash-depletion bug would leave a
+    # large chunk of capital idle, growing equity by noticeably less.
+    assert equity_curve[-1] >= capital * expected_growth * 0.97
+
+
 def test_backtest_with_no_candidates_returns_flat_capital():
     metrics, equity_curve = run_backtest(
         {}, capital=5000, lookback_days=10, min_avg_dollar_volume=1_000_000, max_candidates=8,

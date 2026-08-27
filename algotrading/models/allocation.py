@@ -1,6 +1,8 @@
 """Turns buy signals into whole-share position sizes that fit within the given capital.
 
-MVP strategy: equal-weight split of capital across all "buy" signals, rounded
+Default strategy: equal-weight split of capital across all "buy" signals. An
+optional `weights` dict (from models/portfolio_optimizer.py) overrides this
+with mean-variance-optimized weights instead. Either way, budgets are rounded
 down to whole shares (no fractional-share trading assumed), leftover kept as cash.
 """
 
@@ -28,19 +30,23 @@ def allocate(
     signals: list[SignalResult],
     prices: dict[str, float],
     capital: float,
+    weights: dict[str, float] | None = None,
 ) -> Allocation:
     buys = [s for s in signals if s.signal == "buy"]
 
     if not buys:
         return Allocation(positions=[], cash_remaining=capital, capital=capital)
 
-    per_position_budget = capital / len(buys)
+    if weights is None:
+        weights = {s.ticker: 1.0 / len(buys) for s in buys}
+
     positions = []
     cash = capital
 
     for s in buys:
         price = prices[s.ticker]
-        shares = int(per_position_budget // price)
+        budget = capital * weights.get(s.ticker, 0.0)
+        shares = int(budget // price)
         if shares <= 0:
             continue
         cost = shares * price

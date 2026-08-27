@@ -12,13 +12,18 @@ daily to build the equity curve used for metrics.
 
 Buy/sell signals use the exact same scoring formula as the live "today"
 signal (models.signals.score_row), so backtested trades aren't a
-re-implementation of that rule - they're driven by it directly.
+re-implementation of that rule - they're driven by it directly. When
+multiple tickers are bought on the same day, capital is split using the same
+mean-variance optimizer as the live "Allocate" step
+(models.portfolio_optimizer), computed point-in-time from price history up
+to and including that day only - never future data.
 """
 
 import pandas as pd
 
 from ..analysis.screener import rank_eligible_tickers
 from ..models import ml_signals
+from ..models.portfolio_optimizer import compute_returns, optimize_weights
 from ..models.signals import score_row
 from .metrics import Metrics, compute_metrics
 from .portfolio import Portfolio
@@ -33,6 +38,8 @@ def run_backtest(
     rsi_oversold: float,
     rsi_overbought: float,
     ml_bundle: ml_signals.MLBundle | None = None,
+    optimization_lookback_days: int = 126,
+    max_weight_per_position: float = 0.4,
 ) -> tuple[Metrics, list[float]]:
     aligned = _align_indicator_frames(indicator_frames, lookback_days)
     if not aligned:
@@ -61,8 +68,19 @@ def run_backtest(
             and score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought, ml_bundle)[0] == "buy"
         ]
         if buy_candidates and portfolio.cash > 0:
-            budget = portfolio.cash / len(buy_candidates)
+            weights = None
+            if len(buy_candidates) >= 2:
+                buy_returns = compute_returns(
+                    {ticker: aligned[ticker].loc[:date, "close"] for ticker in buy_candidates},
+                    optimization_lookback_days,
+                )
+                weights = optimize_weights(buy_returns, max_weight_per_position) or None
+            if weights is None:
+                weights = {ticker: 1.0 / len(buy_candidates) for ticker in buy_candidates}
+
+            cash_to_split = portfolio.cash  # fixed snapshot - portfolio.buy() below mutates portfolio.cash
             for ticker in buy_candidates:
+                budget = cash_to_split * weights.get(ticker, 0.0)
                 shares = int(budget // day_prices[ticker])
                 if shares > 0:
                     portfolio.buy(ticker, shares, day_prices[ticker])

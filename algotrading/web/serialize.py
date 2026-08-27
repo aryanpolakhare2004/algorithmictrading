@@ -30,7 +30,13 @@ def result_to_dict(result: PipelineResult, capital: float) -> dict:
 
     allocation = {
         "positions": [
-            {"ticker": p.ticker, "shares": p.shares, "price": p.price, "cost": p.cost}
+            {
+                "ticker": p.ticker,
+                "shares": p.shares,
+                "price": p.price,
+                "cost": p.cost,
+                "weight": p.cost / result.allocation.capital,
+            }
             for p in result.allocation.positions
         ],
         "cash_remaining": result.allocation.cash_remaining,

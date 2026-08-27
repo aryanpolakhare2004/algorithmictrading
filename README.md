@@ -18,8 +18,11 @@ It's available both as a CLI and as a Flask web interface (dashboard + JSON API)
    rule-based combination of those indicators. If a trained ML classifier is
    available (see below), a buy/sell only fires when the rule-based score
    and the ML direction prediction agree - otherwise it falls back to hold.
-4. **Allocate** - splits your capital across the buy signals into whole-share
-   positions, respecting the amount you provided.
+4. **Allocate** - sizes whole-share positions across the buy signals using
+   mean-variance (max Sharpe) portfolio optimization on their historical
+   returns/covariance, capped per position (`max_weight_per_position`) so no
+   single stock can dominate; falls back to equal-weight when there isn't
+   enough history or the optimizer can't find a solution.
 5. **Simulate (backtest)** - replays the strategy over trailing historical
    data with your starting capital to produce CAGR, Sharpe ratio, max
    drawdown, and win rate.
@@ -97,7 +100,9 @@ curl -X POST http://127.0.0.1:5000/api/run \
 ## Configuration
 
 Default universe, screener thresholds, signal thresholds, forecast horizon,
-and backtest lookback window are all set in `config/settings.yaml`.
+backtest lookback window, and portfolio-optimization settings
+(`optimization_lookback_days`, `max_weight_per_position`) are all set in
+`config/settings.yaml`.
 
 ## Tests
 
@@ -109,7 +114,8 @@ and backtest lookback window are all set in `config/settings.yaml`.
 
 - `algotrading/data/` - market data fetching (yfinance) and local caching
 - `algotrading/analysis/` - technical indicators, fundamentals, screener
-- `algotrading/models/` - signals, capital allocation, price forecasting
+- `algotrading/models/` - signals, ML signal confirmation, mean-variance
+  portfolio optimization, capital allocation, price forecasting
 - `algotrading/backtest/` - portfolio bookkeeping, metrics, backtest engine
 - `algotrading/papertrade/` - persisted forward paper-trading engine
 - `algotrading/web/` - Flask app (HTML dashboard + JSON API)

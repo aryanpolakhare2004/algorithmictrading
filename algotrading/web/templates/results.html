@@ -35,10 +35,10 @@
     </tbody>
   </table>
 
-  <h2>Allocation</h2>
+  <h2>Allocation (mean-variance optimized)</h2>
   {% if data.allocation.positions %}
   <table>
-    <thead><tr><th>Ticker</th><th>Shares</th><th>Price</th><th>Cost</th></tr></thead>
+    <thead><tr><th>Ticker</th><th>Shares</th><th>Price</th><th>Cost</th><th>Weight</th></tr></thead>
     <tbody>
       {% for p in data.allocation.positions %}
       <tr>
@@ -46,6 +46,7 @@
         <td>{{ p.shares }}</td>
         <td>${{ "%.2f"|format(p.price) }}</td>
         <td>${{ "%.2f"|format(p.cost) }}</td>
+        <td>{{ "%.1f"|format(p.weight * 100) }}%</td>
       </tr>
       {% endfor %}
     </tbody>
