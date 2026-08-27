@@ -48,3 +48,8 @@ backtest_lookback_days: 252
 cache_dir: ".cache/market_data"
 paper_state_path: ".cache/paper_state.json"
 report_dir: "reports"
+
+# ML signal confirmation (python -m algotrading train). The label horizon
+# reuses forecast_horizon_days above - both mean "how many trading days ahead."
+ml_model_path: ".cache/ml_model.joblib"
+ml_test_frac: 0.2

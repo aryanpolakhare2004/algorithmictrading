@@ -10,6 +10,7 @@ from .backtest.engine import run_backtest
 from .backtest.metrics import Metrics
 from .backtest.portfolio import Portfolio
 from .data.fetch import get_universe_history
+from .models import ml_signals
 from .models.allocation import Allocation, allocate
 from .models.forecast import Forecast, forecast_all
 from .models.signals import SignalResult, score_all
@@ -26,6 +27,45 @@ class PipelineResult:
     backtest_equity_curve: list[float]
     forecasts: dict[str, Forecast]
     paper_portfolio: Portfolio | None
+    ml_model_loaded: bool
+
+
+def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.EvaluationReport:
+    """Fetches history, builds the chronological train/test split, trains the
+    ML direction classifier, saves it, and returns the evaluation diagnostics."""
+    universe = tickers or settings["default_universe"]
+
+    history = get_universe_history(
+        universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
+    )
+    indicator_frames = {ticker: add_indicators(df) for ticker, df in history.items() if len(df) >= 60}
+
+    horizon_days = settings["forecast_horizon_days"]
+    train_frames, test_frames = ml_signals.chronological_split(
+        indicator_frames, horizon_days=horizon_days, test_frac=settings["ml_test_frac"]
+    )
+
+    x_train, y_train = ml_signals.build_dataset(train_frames, horizon_days)
+    x_test, y_test = ml_signals.build_dataset(test_frames, horizon_days)
+
+    if x_train.empty or x_test.empty:
+        raise ValueError("Not enough history to build a train/test split - widen the universe or history_period.")
+
+    model = ml_signals.train_model(x_train, y_train)
+    report = ml_signals.evaluate(model, x_train, y_train, x_test, y_test)
+
+    ml_signals.save_model(
+        settings["ml_model_path"],
+        model,
+        metadata={
+            "universe": universe,
+            "horizon_days": horizon_days,
+            "train_rows": len(x_train),
+            "test_rows": len(x_test),
+        },
+    )
+
+    return report
 
 
 def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_paper_day: bool) -> PipelineResult:
@@ -49,7 +89,9 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     rsi_oversold = settings["signals"]["rsi_oversold"]
     rsi_overbought = settings["signals"]["rsi_overbought"]
 
-    signals = score_all(candidates, rsi_oversold, rsi_overbought)
+    ml_bundle = ml_signals.load_model(settings["ml_model_path"])
+
+    signals = score_all(candidates, rsi_oversold, rsi_overbought, ml_bundle)
 
     prices = {c.ticker: c.last_close for c in candidates}
     allocation = allocate(signals, prices, capital)
@@ -62,6 +104,7 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
         max_candidates=max_candidates,
         rsi_oversold=rsi_oversold,
         rsi_overbought=rsi_overbought,
+        ml_bundle=ml_bundle,
     )
 
     closes = {c.ticker: c.indicators["close"] for c in candidates}
@@ -70,7 +113,7 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
     paper_portfolio = None
     if advance_paper_day:
         paper_portfolio = paper_state.load_or_init(settings["paper_state_path"], capital)
-        paper_portfolio = advance_day(paper_portfolio, candidates, rsi_oversold, rsi_overbought)
+        paper_portfolio = advance_day(paper_portfolio, candidates, rsi_oversold, rsi_overbought, ml_bundle)
         paper_state.save(settings["paper_state_path"], paper_portfolio)
 
     return PipelineResult(
@@ -81,4 +124,5 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
         backtest_equity_curve=equity_curve,
         forecasts=forecasts,
         paper_portfolio=paper_portfolio,
+        ml_model_loaded=ml_bundle is not None,
     )

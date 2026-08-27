@@ -18,6 +18,7 @@ re-implementation of that rule - they're driven by it directly.
 import pandas as pd
 
 from ..analysis.screener import rank_eligible_tickers
+from ..models import ml_signals
 from ..models.signals import score_row
 from .metrics import Metrics, compute_metrics
 from .portfolio import Portfolio
@@ -31,6 +32,7 @@ def run_backtest(
     max_candidates: int,
     rsi_oversold: float,
     rsi_overbought: float,
+    ml_bundle: ml_signals.MLBundle | None = None,
 ) -> tuple[Metrics, list[float]]:
     aligned = _align_indicator_frames(indicator_frames, lookback_days)
     if not aligned:
@@ -45,7 +47,7 @@ def run_backtest(
         for ticker in list(portfolio.positions):
             if ticker not in aligned:
                 continue
-            signal, _ = score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought)
+            signal, _ = score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought, ml_bundle)
             if signal == "sell":
                 portfolio.sell(ticker, portfolio.positions[ticker], day_prices[ticker])
 
@@ -56,7 +58,7 @@ def run_backtest(
             ticker
             for ticker in eligible_today
             if ticker not in portfolio.positions
-            and score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought)[0] == "buy"
+            and score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought, ml_bundle)[0] == "buy"
         ]
         if buy_candidates and portfolio.cash > 0:
             budget = portfolio.cash / len(buy_candidates)

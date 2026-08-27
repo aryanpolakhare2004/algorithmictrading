@@ -14,11 +14,14 @@ def print_summary(result: PipelineResult, capital: float) -> None:
     signal_by_ticker = {s.ticker: s for s in result.signals}
 
     print(f"\n=== Candidates & Signals (capital: ${capital:,.2f}) ===")
-    print(f"{'Ticker':<8}{'Price':>10}{'Signal':>8}{'Score':>7}{'RSI14':>8}{'Mom63d':>9}")
+    if not result.ml_model_loaded:
+        print("(No trained ML model - signal is rule-based only. Run `python -m algotrading train` to enable ML confirmation.)")
+    print(f"{'Ticker':<8}{'Price':>10}{'Signal':>8}{'Rule':>7}{'ML':>6}{'Score':>7}{'RSI14':>8}{'Mom63d':>9}")
     for c in result.candidates:
         s = signal_by_ticker[c.ticker]
+        ml_label = s.ml_direction or "-"
         print(
-            f"{c.ticker:<8}{c.last_close:>10.2f}{s.signal:>8}{s.score:>7.1f}"
+            f"{c.ticker:<8}{c.last_close:>10.2f}{s.signal:>8}{s.rule_signal:>7}{ml_label:>6}{s.score:>7.1f}"
             f"{c.rsi_14:>8.1f}{c.momentum_63d:>9.1%}"
         )
 

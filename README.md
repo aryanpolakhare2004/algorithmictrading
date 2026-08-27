@@ -15,7 +15,9 @@ It's available both as a CLI and as a Flask web interface (dashboard + JSON API)
 2. **Analyze** - computes technical indicators (SMA, EMA, MACD, RSI,
    Bollinger Bands, ATR) per candidate.
 3. **Signal** - scores each candidate into buy/sell/hold using a transparent,
-   rule-based combination of those indicators.
+   rule-based combination of those indicators. If a trained ML classifier is
+   available (see below), a buy/sell only fires when the rule-based score
+   and the ML direction prediction agree - otherwise it falls back to hold.
 4. **Allocate** - splits your capital across the buy signals into whole-share
    positions, respecting the amount you provided.
 5. **Simulate (backtest)** - replays the strategy over trailing historical
@@ -60,6 +62,23 @@ Also advance the persisted forward paper-trading portfolio by one day:
 Each run prints a console summary (candidates, signals, allocation, backtest
 metrics, forecasts) and saves a chart to `reports/run_summary.png`.
 
+### ML signal confirmation
+
+Train a classifier that predicts each stock's `forecast_horizon_days`-ahead
+direction (up/down), used to confirm the rule-based signal (see "Signal"
+above):
+
+```
+./.venv/Scripts/python -m algotrading train
+```
+
+This prints train/test accuracy, a majority-class baseline, balanced
+accuracy, and the train-test gap, and warns if the model doesn't beat the
+baseline or looks overfit - useful signal quality is not guaranteed, and this
+report is how you check. The trained model is saved to `.cache/ml_model.joblib`
+and picked up automatically by `run`; without a trained model, `run` falls
+back to rule-based-only signals.
+
 ## Usage — Web interface (Flask)
 
 ```
@@ -99,8 +118,12 @@ and backtest lookback window are all set in `config/settings.yaml`.
 
 ## Notes
 
-This is a rule-based MVP intended as a foundation. The signal, forecast, and
-allocation modules are all deliberately isolated so they can be swapped for
-more sophisticated approaches later (e.g. an ML classifier trained on the
-same indicator features, an LSTM forecaster, or mean-variance portfolio
-optimization) without changing the rest of the pipeline.
+This started as a rule-based MVP; the signal, forecast, and allocation
+modules are all deliberately isolated so they can be swapped for or combined
+with more sophisticated approaches (an ML classifier is already wired in as
+a confirmation filter - see `algotrading/models/ml_signals.py`) without
+changing the rest of the pipeline. Still missing before this would be
+appropriate for real money: position-level risk controls (stop-losses,
+volatility-based sizing, max-drawdown limits), a broader/rotating training
+universe, and validation across multiple out-of-sample time windows rather
+than a single train/test split.

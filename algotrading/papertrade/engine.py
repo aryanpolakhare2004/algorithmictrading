@@ -8,6 +8,7 @@ needing a broker connection.
 
 from ..analysis.screener import Candidate
 from ..backtest.portfolio import Portfolio
+from ..models import ml_signals
 from ..models.signals import score_all
 
 
@@ -16,8 +17,9 @@ def advance_day(
     candidates: list[Candidate],
     rsi_oversold: float,
     rsi_overbought: float,
+    ml_bundle: ml_signals.MLBundle | None = None,
 ) -> Portfolio:
-    signals = score_all(candidates, rsi_oversold, rsi_overbought)
+    signals = score_all(candidates, rsi_oversold, rsi_overbought, ml_bundle)
     prices = {c.ticker: c.last_close for c in candidates}
     signal_by_ticker = {s.ticker: s.signal for s in signals}
 

@@ -18,6 +18,9 @@ def result_to_dict(result: PipelineResult, capital: float) -> dict:
                 "ticker": c.ticker,
                 "price": c.last_close,
                 "signal": s.signal,
+                "rule_signal": s.rule_signal,
+                "ml_direction": s.ml_direction,
+                "ml_confidence": s.ml_confidence,
                 "score": s.score,
                 "reasons": s.reasons,
                 "rsi_14": c.rsi_14,
@@ -69,4 +72,5 @@ def result_to_dict(result: PipelineResult, capital: float) -> dict:
         "backtest": backtest,
         "forecasts": forecasts,
         "paper_portfolio": paper_portfolio,
+        "ml_model_loaded": result.ml_model_loaded,
     }

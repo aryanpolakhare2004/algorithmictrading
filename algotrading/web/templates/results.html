@@ -10,9 +10,12 @@
   <p class="subtitle">Capital: ${{ "%.2f"|format(data.capital) }}</p>
 
   <h2>Candidates &amp; Signals</h2>
+  {% if not data.ml_model_loaded %}
+  <p style="color:#999;">No trained ML model - signal is rule-based only. Run <code>python -m algotrading train</code> to enable ML confirmation.</p>
+  {% endif %}
   <table>
     <thead>
-      <tr><th>Ticker</th><th>Price</th><th>Signal</th><th>Score</th><th>RSI(14)</th><th>63d Momentum</th></tr>
+      <tr><th>Ticker</th><th>Price</th><th>Signal</th><th>Rule</th><th>ML</th><th>Score</th><th>RSI(14)</th><th>63d Momentum</th></tr>
     </thead>
     <tbody>
       {% for c in data.candidates %}
@@ -20,12 +23,14 @@
         <td>{{ c.ticker }}</td>
         <td>${{ "%.2f"|format(c.price) }}</td>
         <td class="signal-{{ c.signal }}">{{ c.signal }}</td>
+        <td>{{ c.rule_signal }}</td>
+        <td>{{ c.ml_direction or "-" }}</td>
         <td>{{ "%.1f"|format(c.score) }}</td>
         <td>{{ "%.1f"|format(c.rsi_14) }}</td>
         <td>{{ "%.1f"|format(c.momentum_63d * 100) }}%</td>
       </tr>
       {% else %}
-      <tr><td colspan="6">No candidates passed screening.</td></tr>
+      <tr><td colspan="8">No candidates passed screening.</td></tr>
       {% endfor %}
     </tbody>
   </table>

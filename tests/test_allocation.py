@@ -3,7 +3,10 @@ from algotrading.models.signals import SignalResult
 
 
 def _signal(ticker, signal, score=2.0):
-    return SignalResult(ticker=ticker, signal=signal, score=score, reasons=[])
+    return SignalResult(
+        ticker=ticker, signal=signal, rule_signal=signal, ml_direction=None, ml_confidence=None,
+        score=score, reasons=[],
+    )
 
 
 def test_no_buy_signals_leaves_capital_as_cash():

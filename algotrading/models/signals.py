@@ -1,4 +1,4 @@
-"""Rule-based buy/sell/hold signal scoring.
+"""Rule-based buy/sell/hold signal scoring, optionally confirmed by an ML classifier.
 
 Kept intentionally simple and transparent for the MVP: combines RSI extremes,
 MACD crossover direction, trend vs SMA-50, and 63-day momentum into one score
@@ -7,8 +7,12 @@ per candidate. `_score_row` is the single source of truth for that formula -
 "today" report/allocation), and `score_row` applies it to an arbitrary
 historical row (used by the backtest engine so backtested trades follow
 exactly the same rule as the live signal, not a re-implementation of it).
-This module is also the seam for a future ML classifier (train on the same
-indicator feature set, swap the scoring for a model.predict call).
+
+When an `ml_signals.MLBundle` is available (see `models/ml_signals.py`), a
+buy/sell only fires if the rule-based score AND the ML direction prediction
+agree (`combine_with_ml`) - this is a confirmation filter, not a replacement,
+and is meant to cut down on signals the two approaches disagree on. Without a
+trained model, behavior is unchanged (pure rule-based).
 """
 
 from dataclasses import dataclass
@@ -17,6 +21,7 @@ from typing import Literal
 import pandas as pd
 
 from ..analysis.screener import Candidate
+from . import ml_signals
 
 Signal = Literal["buy", "sell", "hold"]
 
@@ -25,6 +30,9 @@ Signal = Literal["buy", "sell", "hold"]
 class SignalResult:
     ticker: str
     signal: Signal
+    rule_signal: Signal
+    ml_direction: str | None
+    ml_confidence: float | None
     score: float
     reasons: list[str]
 
@@ -79,7 +87,25 @@ def _signal_from_score(score: float) -> Signal:
     return "hold"
 
 
-def score_candidate(candidate: Candidate, rsi_oversold: float, rsi_overbought: float) -> SignalResult:
+def combine_with_ml(rule_signal: Signal, ml_direction: str | None) -> Signal:
+    """Requires the rule-based signal and the ML direction to agree before a
+    buy/sell fires. ml_direction=None (no trained model, or insufficient
+    history for this row) passes the rule signal through unchanged."""
+    if ml_direction is None:
+        return rule_signal
+    if rule_signal == "buy" and ml_direction == "up":
+        return "buy"
+    if rule_signal == "sell" and ml_direction == "down":
+        return "sell"
+    return "hold"
+
+
+def score_candidate(
+    candidate: Candidate,
+    rsi_oversold: float,
+    rsi_overbought: float,
+    ml_bundle: ml_signals.MLBundle | None = None,
+) -> SignalResult:
     last = candidate.indicators.iloc[-1]
     score, reasons = _score_row(
         rsi_14=last["rsi_14"],
@@ -90,14 +116,38 @@ def score_candidate(candidate: Candidate, rsi_oversold: float, rsi_overbought: f
         rsi_oversold=rsi_oversold,
         rsi_overbought=rsi_overbought,
     )
-    return SignalResult(ticker=candidate.ticker, signal=_signal_from_score(score), score=score, reasons=reasons)
+    rule_signal = _signal_from_score(score)
+
+    ml_direction, ml_confidence = (None, None)
+    if ml_bundle is not None:
+        ml_direction, ml_confidence = ml_signals.predict_direction(ml_bundle, last)
+
+    return SignalResult(
+        ticker=candidate.ticker,
+        signal=combine_with_ml(rule_signal, ml_direction),
+        rule_signal=rule_signal,
+        ml_direction=ml_direction,
+        ml_confidence=ml_confidence,
+        score=score,
+        reasons=reasons,
+    )
 
 
-def score_all(candidates: list[Candidate], rsi_oversold: float, rsi_overbought: float) -> list[SignalResult]:
-    return [score_candidate(c, rsi_oversold, rsi_overbought) for c in candidates]
+def score_all(
+    candidates: list[Candidate],
+    rsi_oversold: float,
+    rsi_overbought: float,
+    ml_bundle: ml_signals.MLBundle | None = None,
+) -> list[SignalResult]:
+    return [score_candidate(c, rsi_oversold, rsi_overbought, ml_bundle) for c in candidates]
 
 
-def score_row(row: pd.Series, rsi_oversold: float, rsi_overbought: float) -> tuple[Signal, float]:
+def score_row(
+    row: pd.Series,
+    rsi_oversold: float,
+    rsi_overbought: float,
+    ml_bundle: ml_signals.MLBundle | None = None,
+) -> tuple[Signal, float]:
     """Applies the same scoring formula as score_candidate to an arbitrary
     indicator row (e.g. a historical day from the backtest engine)."""
     score, _ = _score_row(
@@ -109,4 +159,10 @@ def score_row(row: pd.Series, rsi_oversold: float, rsi_overbought: float) -> tup
         rsi_oversold=rsi_oversold,
         rsi_overbought=rsi_overbought,
     )
-    return _signal_from_score(score), score
+    rule_signal = _signal_from_score(score)
+
+    ml_direction = None
+    if ml_bundle is not None:
+        ml_direction, _ = ml_signals.predict_direction(ml_bundle, row)
+
+    return combine_with_ml(rule_signal, ml_direction), score
