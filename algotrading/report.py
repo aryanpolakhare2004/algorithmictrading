@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from .pipeline import PipelineResult
+from .pipeline import PipelineResult, SmaComparisonResult
 
 
 def print_summary(result: PipelineResult, capital: float) -> None:
@@ -74,6 +74,47 @@ def save_chart(result: PipelineResult, report_dir: str, filename: str = "run_sum
     else:
         axes[1].text(0.5, 0.5, "No positions", ha="center", va="center")
         axes[1].axis("off")
+
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+    return out_path
+
+
+def print_sma_comparison(result: SmaComparisonResult) -> None:
+    print("\n=== Strategy Comparison: SMA Crossover vs Rule+ML Strategy ===")
+    print(f"{'Metric':<16}{'SMA Crossover':>16}{'Rule+ML Strategy':>19}")
+
+    def row(label: str, sma_value: float, strategy_value: float, as_pct: bool) -> None:
+        if as_pct:
+            print(f"{label:<16}{sma_value:>16.2%}{strategy_value:>19.2%}")
+        else:
+            print(f"{label:<16}{sma_value:>16.2f}{strategy_value:>19.2f}")
+
+    sma, strat = result.sma_metrics, result.strategy_metrics
+    row("Total return", sma.total_return, strat.total_return, True)
+    row("CAGR", sma.cagr, strat.cagr, True)
+    row("Sharpe", sma.sharpe, strat.sharpe, False)
+    row("Max drawdown", sma.max_drawdown, strat.max_drawdown, True)
+    row("Win rate", sma.win_rate, strat.win_rate, True)
+
+    if sma.total_return > strat.total_return:
+        print("\nSMA crossover outperformed the rule+ML strategy over this backtest window.")
+    else:
+        print("\nThe rule+ML strategy outperformed SMA crossover over this backtest window.")
+
+
+def save_sma_comparison_chart(result: SmaComparisonResult, report_dir: str, filename: str = "sma_comparison.png") -> str:
+    Path(report_dir).mkdir(parents=True, exist_ok=True)
+    out_path = str(Path(report_dir) / filename)
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.plot(result.sma_equity_curve, label="SMA Crossover")
+    ax.plot(result.strategy_equity_curve, label="Rule+ML Strategy")
+    ax.set_title("Equity Curve Comparison")
+    ax.set_xlabel("Trading day (index - the two backtests may span slightly different date ranges)")
+    ax.set_ylabel("Equity ($)")
+    ax.legend()
 
     fig.tight_layout()
     fig.savefig(out_path)

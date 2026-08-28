@@ -17,6 +17,15 @@ from .models.portfolio_optimizer import compute_returns, optimize_weights
 from .models.signals import SignalResult, score_all
 from .papertrade import state as paper_state
 from .papertrade.engine import advance_day
+from .strategies.sma_crossover import run_sma_crossover_backtest
+
+
+@dataclass
+class SmaComparisonResult:
+    sma_metrics: Metrics
+    sma_equity_curve: list[float]
+    strategy_metrics: Metrics
+    strategy_equity_curve: list[float]
 
 
 @dataclass
@@ -67,6 +76,30 @@ def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.EvaluationR
     )
 
     return report
+
+
+def run_sma_comparison(settings: dict, capital: float, tickers: list[str]) -> SmaComparisonResult:
+    """Backtests the SMA crossover strategy and the main rule+ML strategy over
+    the same universe/capital/history, for a direct side-by-side comparison."""
+    universe = tickers or settings["default_universe"]
+
+    history = get_universe_history(
+        universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
+    )
+    indicator_frames = {ticker: add_indicators(df) for ticker, df in history.items() if len(df) >= 60}
+
+    sma_metrics, sma_equity_curve = run_sma_crossover_backtest(
+        indicator_frames, capital=capital, lookback_days=settings["backtest_lookback_days"]
+    )
+
+    pipeline_result = run_pipeline(settings, capital=capital, tickers=tickers, advance_paper_day=False)
+
+    return SmaComparisonResult(
+        sma_metrics=sma_metrics,
+        sma_equity_curve=sma_equity_curve,
+        strategy_metrics=pipeline_result.backtest_metrics,
+        strategy_equity_curve=pipeline_result.backtest_equity_curve,
+    )
 
 
 def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_paper_day: bool) -> PipelineResult:

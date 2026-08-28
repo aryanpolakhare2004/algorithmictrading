@@ -1,14 +1,15 @@
 """CLI entry point:
   python -m algotrading run --capital 10000 [--tickers ...] [--advance-day]
   python -m algotrading train [--tickers ...]
+  python -m algotrading simulate-sma --capital 10000 [--tickers ...]
 """
 
 import argparse
 import logging
 
 from .config import load_settings
-from .pipeline import run_pipeline, train_ml_model
-from .report import print_summary, save_chart
+from .pipeline import run_pipeline, run_sma_comparison, train_ml_model
+from .report import print_sma_comparison, print_summary, save_chart, save_sma_comparison_chart
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,6 +25,13 @@ def build_parser() -> argparse.ArgumentParser:
     train_parser = subparsers.add_parser("train", help="Train the ML signal-confirmation classifier")
     train_parser.add_argument("--tickers", type=str, default=None, help="Comma-separated tickers (defaults to the built-in universe)")
     train_parser.add_argument("--verbose", action="store_true", help="Enable debug logging")
+
+    sma_parser = subparsers.add_parser(
+        "simulate-sma", help="Backtest a simple SMA crossover strategy and compare it to the main rule+ML strategy"
+    )
+    sma_parser.add_argument("--capital", type=float, required=True, help="Amount of capital to allocate")
+    sma_parser.add_argument("--tickers", type=str, default=None, help="Comma-separated tickers (defaults to the built-in universe)")
+    sma_parser.add_argument("--verbose", action="store_true", help="Enable debug logging")
 
     return parser
 
@@ -70,6 +78,15 @@ def main(argv: list[str] | None = None) -> None:
         report = train_ml_model(settings, tickers)
         _print_training_report(report)
         print(f"\nModel saved to: {settings['ml_model_path']}")
+
+    elif args.command == "simulate-sma":
+        if args.capital <= 0:
+            parser.error("--capital must be positive")
+
+        comparison = run_sma_comparison(settings, capital=args.capital, tickers=tickers)
+        print_sma_comparison(comparison)
+        chart_path = save_sma_comparison_chart(comparison, settings["report_dir"])
+        print(f"\nChart saved to: {chart_path}")
 
 
 if __name__ == "__main__":

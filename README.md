@@ -82,6 +82,20 @@ report is how you check. The trained model is saved to `.cache/ml_model.joblib`
 and picked up automatically by `run`; without a trained model, `run` falls
 back to rule-based-only signals.
 
+### Comparing against a simpler strategy
+
+Backtests a classic SMA crossover ("golden cross" buy / "death cross" sell,
+equal-weighted, no screener/ML) side by side with the main rule+ML strategy
+over the same universe/capital/history, so you can see whether the extra
+machinery is actually earning its keep:
+
+```
+./.venv/Scripts/python -m algotrading simulate-sma --capital 10000
+```
+
+Prints both strategies' total return, CAGR, Sharpe, max drawdown, and win
+rate, and saves an equity-curve comparison chart to `reports/sma_comparison.png`.
+
 ## Usage — Web interface (Flask)
 
 ```
@@ -117,6 +131,8 @@ backtest lookback window, and portfolio-optimization settings
 - `algotrading/models/` - signals, ML signal confirmation, mean-variance
   portfolio optimization, capital allocation, price forecasting
 - `algotrading/backtest/` - portfolio bookkeeping, metrics, backtest engine
+- `algotrading/strategies/` - alternative strategies (SMA crossover) for
+  comparison against the main rule+ML strategy
 - `algotrading/papertrade/` - persisted forward paper-trading engine
 - `algotrading/web/` - Flask app (HTML dashboard + JSON API)
 - `algotrading/pipeline.py` - orchestrates the full run

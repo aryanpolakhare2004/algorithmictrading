@@ -104,6 +104,46 @@ def test_train_command_dispatches_with_parsed_tickers(monkeypatch):
     assert captured["tickers"] == ["AAPL", "MSFT"]
 
 
+def test_simulate_sma_dispatches_with_parsed_tickers_and_capital(monkeypatch):
+    captured = {}
+
+    def _metrics(total_return):
+        return types.SimpleNamespace(
+            total_return=total_return, cagr=total_return, sharpe=1.0, max_drawdown=-0.1, win_rate=0.5
+        )
+
+    fake_comparison = types.SimpleNamespace(
+        sma_metrics=_metrics(0.1),
+        sma_equity_curve=[10000, 11000],
+        strategy_metrics=_metrics(0.2),
+        strategy_equity_curve=[10000, 12000],
+    )
+
+    def fake_run_sma_comparison(settings, capital, tickers):
+        captured["capital"] = capital
+        captured["tickers"] = tickers
+        return fake_comparison
+
+    monkeypatch.setattr(cli, "load_settings", _fake_settings)
+    monkeypatch.setattr(cli, "run_sma_comparison", fake_run_sma_comparison)
+    monkeypatch.setattr(cli, "print_sma_comparison", lambda comparison: None)
+    monkeypatch.setattr(cli, "save_sma_comparison_chart", lambda comparison, report_dir: "reports/sma_comparison.png")
+
+    cli.main(["simulate-sma", "--capital", "2000", "--tickers", "aapl,ko"])
+
+    assert captured["capital"] == 2000.0
+    assert captured["tickers"] == ["AAPL", "KO"]
+
+
+def test_simulate_sma_rejects_non_positive_capital(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "load_settings", _fake_settings)
+
+    with pytest.raises(SystemExit):
+        cli.main(["simulate-sma", "--capital", "0"])
+
+    assert "must be positive" in capsys.readouterr().err
+
+
 def test_train_report_warns_when_below_baseline_and_overfit(capsys):
     report = types.SimpleNamespace(
         train_accuracy=0.9,
