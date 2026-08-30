@@ -57,3 +57,16 @@ ml_test_frac: 0.2
 # Mean-variance portfolio optimization (models/portfolio_optimizer.py).
 optimization_lookback_days: 126
 max_weight_per_position: 0.4
+
+# Risk controls (algotrading/risk.py), applied by every engine/strategy.
+risk:
+  stop_loss_pct: 0.10        # force-sell a position if it drops this far below its cost basis
+  max_position_pct: 0.30     # no single position may exceed this fraction of current total equity
+  max_drawdown_pct: 0.25     # pause opening new positions while equity is this far below its peak
+
+# Alternative strategies compared via `python -m algotrading compare-strategies`.
+strategies:
+  momentum_top_n: 3
+  momentum_rebalance_days: 21
+  mean_reversion_rsi_buy: 25
+  mean_reversion_rsi_sell: 55

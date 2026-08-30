@@ -16,11 +16,14 @@ re-implementation of that rule - they're driven by it directly. When
 multiple tickers are bought on the same day, capital is split using the same
 mean-variance optimizer as the live "Allocate" step
 (models.portfolio_optimizer), computed point-in-time from price history up
-to and including that day only - never future data.
+to and including that day only - never future data. A stop-loss, a
+per-position budget cap, and a max-drawdown circuit breaker (algotrading.risk)
+are applied identically to the live strategy.
 """
 
 import pandas as pd
 
+from .. import risk
 from ..analysis.screener import rank_eligible_tickers
 from ..models import ml_signals
 from ..models.portfolio_optimizer import compute_returns, optimize_weights
@@ -40,6 +43,9 @@ def run_backtest(
     ml_bundle: ml_signals.MLBundle | None = None,
     optimization_lookback_days: int = 126,
     max_weight_per_position: float = 0.4,
+    stop_loss_pct: float = 0.10,
+    max_position_pct: float = 0.30,
+    max_drawdown_pct: float = 0.25,
 ) -> tuple[Metrics, list[float]]:
     aligned = _align_indicator_frames(indicator_frames, lookback_days)
     if not aligned:
@@ -55,7 +61,10 @@ def run_backtest(
             if ticker not in aligned:
                 continue
             signal, _ = score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought, ml_bundle)
-            if signal == "sell":
+            stopped_out = risk.stop_loss_triggered(
+                portfolio.cost_basis.get(ticker), day_prices[ticker], stop_loss_pct
+            )
+            if signal == "sell" or stopped_out:
                 portfolio.sell(ticker, portfolio.positions[ticker], day_prices[ticker])
 
         eligible_today = rank_eligible_tickers(
@@ -67,7 +76,7 @@ def run_backtest(
             if ticker not in portfolio.positions
             and score_row(aligned[ticker].loc[date], rsi_oversold, rsi_overbought, ml_bundle)[0] == "buy"
         ]
-        if buy_candidates and portfolio.cash > 0:
+        if buy_candidates and portfolio.cash > 0 and not risk.drawdown_breached(portfolio, day_prices, max_drawdown_pct):
             weights = None
             if len(buy_candidates) >= 2:
                 buy_returns = compute_returns(
@@ -79,8 +88,9 @@ def run_backtest(
                 weights = {ticker: 1.0 / len(buy_candidates) for ticker in buy_candidates}
 
             cash_to_split = portfolio.cash  # fixed snapshot - portfolio.buy() below mutates portfolio.cash
+            current_equity = portfolio.market_value(day_prices)
             for ticker in buy_candidates:
-                budget = cash_to_split * weights.get(ticker, 0.0)
+                budget = risk.capped_budget(cash_to_split * weights.get(ticker, 0.0), current_equity, max_position_pct)
                 shares = int(budget // day_prices[ticker])
                 if shares > 0:
                     portfolio.buy(ticker, shares, day_prices[ticker])

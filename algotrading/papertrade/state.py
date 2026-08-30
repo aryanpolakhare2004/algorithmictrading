@@ -18,6 +18,8 @@ def load_or_init(state_path: str, capital: float) -> Portfolio:
         cash=data["cash"],
         positions=data["positions"],
         equity_curve=data["equity_curve"],
+        cost_basis=data.get("cost_basis", {}),
+        peak_equity=data.get("peak_equity"),
     )
 
 
@@ -28,6 +30,8 @@ def save(state_path: str, portfolio: Portfolio) -> None:
         "cash": portfolio.cash,
         "positions": portfolio.positions,
         "equity_curve": portfolio.equity_curve,
+        "cost_basis": portfolio.cost_basis,
+        "peak_equity": portfolio.peak_equity,
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
