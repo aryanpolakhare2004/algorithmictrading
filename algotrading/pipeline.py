@@ -17,15 +17,25 @@ from .models.portfolio_optimizer import compute_returns, optimize_weights
 from .models.signals import SignalResult, score_all
 from .papertrade import state as paper_state
 from .papertrade.engine import advance_day
+from .strategies.buy_and_hold import run_buy_and_hold_backtest
+from .strategies.mean_reversion import run_mean_reversion_backtest
+from .strategies.momentum_rotation import run_momentum_rotation_backtest
 from .strategies.sma_crossover import run_sma_crossover_backtest
+
+STRATEGY_NAMES = ["rule_ml", "sma", "buy_hold", "momentum", "mean_reversion"]
+STRATEGY_LABELS = {
+    "rule_ml": "Rule+ML Strategy",
+    "sma": "SMA Crossover",
+    "buy_hold": "Buy & Hold",
+    "momentum": "Momentum Rotation",
+    "mean_reversion": "Mean Reversion",
+}
 
 
 @dataclass
-class SmaComparisonResult:
-    sma_metrics: Metrics
-    sma_equity_curve: list[float]
-    strategy_metrics: Metrics
-    strategy_equity_curve: list[float]
+class ComparisonResult:
+    metrics: dict[str, Metrics]
+    equity_curves: dict[str, list[float]]
 
 
 @dataclass
@@ -78,32 +88,65 @@ def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.EvaluationR
     return report
 
 
-def run_sma_comparison(settings: dict, capital: float, tickers: list[str]) -> SmaComparisonResult:
-    """Backtests the SMA crossover strategy and the main rule+ML strategy over
-    the same universe/capital/history, for a direct side-by-side comparison."""
+def run_strategy_comparison(
+    settings: dict, capital: float, tickers: list[str], strategy_names: list[str] | None = None
+) -> ComparisonResult:
+    """Backtests each requested strategy over the same universe/capital/history
+    for a direct side-by-side comparison. Defaults to all strategies."""
+    strategy_names = strategy_names or STRATEGY_NAMES
     universe = tickers or settings["default_universe"]
+    risk_settings = settings["risk"]
+    strategy_settings = settings["strategies"]
 
     history = get_universe_history(
         universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
     )
     indicator_frames = {ticker: add_indicators(df) for ticker, df in history.items() if len(df) >= 60}
+    lookback_days = settings["backtest_lookback_days"]
 
-    sma_metrics, sma_equity_curve = run_sma_crossover_backtest(
-        indicator_frames, capital=capital, lookback_days=settings["backtest_lookback_days"]
-    )
+    metrics = {}
+    equity_curves = {}
 
-    pipeline_result = run_pipeline(settings, capital=capital, tickers=tickers, advance_paper_day=False)
+    for name in strategy_names:
+        if name == "rule_ml":
+            pipeline_result = run_pipeline(settings, capital=capital, tickers=tickers, advance_paper_day=False)
+            m, curve = pipeline_result.backtest_metrics, pipeline_result.backtest_equity_curve
+        elif name == "sma":
+            m, curve = run_sma_crossover_backtest(
+                indicator_frames, capital=capital, lookback_days=lookback_days, **risk_settings
+            )
+        elif name == "buy_hold":
+            m, curve = run_buy_and_hold_backtest(indicator_frames, capital=capital, lookback_days=lookback_days)
+        elif name == "momentum":
+            m, curve = run_momentum_rotation_backtest(
+                indicator_frames,
+                capital=capital,
+                lookback_days=lookback_days,
+                top_n=strategy_settings["momentum_top_n"],
+                rebalance_days=strategy_settings["momentum_rebalance_days"],
+                **risk_settings,
+            )
+        elif name == "mean_reversion":
+            m, curve = run_mean_reversion_backtest(
+                indicator_frames,
+                capital=capital,
+                lookback_days=lookback_days,
+                rsi_buy=strategy_settings["mean_reversion_rsi_buy"],
+                rsi_sell=strategy_settings["mean_reversion_rsi_sell"],
+                **risk_settings,
+            )
+        else:
+            raise ValueError(f"Unknown strategy: {name!r} (choose from {STRATEGY_NAMES})")
 
-    return SmaComparisonResult(
-        sma_metrics=sma_metrics,
-        sma_equity_curve=sma_equity_curve,
-        strategy_metrics=pipeline_result.backtest_metrics,
-        strategy_equity_curve=pipeline_result.backtest_equity_curve,
-    )
+        metrics[name] = m
+        equity_curves[name] = curve
+
+    return ComparisonResult(metrics=metrics, equity_curves=equity_curves)
 
 
 def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_paper_day: bool) -> PipelineResult:
     universe = tickers or settings["default_universe"]
+    risk_settings = settings["risk"]
 
     history = get_universe_history(
         universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
@@ -152,6 +195,7 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
         ml_bundle=ml_bundle,
         optimization_lookback_days=settings["optimization_lookback_days"],
         max_weight_per_position=settings["max_weight_per_position"],
+        **risk_settings,
     )
 
     closes = {c.ticker: c.indicators["close"] for c in candidates}
@@ -168,6 +212,7 @@ def run_pipeline(settings: dict, capital: float, tickers: list[str], advance_pap
             ml_bundle,
             optimization_lookback_days=settings["optimization_lookback_days"],
             max_weight_per_position=settings["max_weight_per_position"],
+            **risk_settings,
         )
         paper_state.save(settings["paper_state_path"], paper_portfolio)
 

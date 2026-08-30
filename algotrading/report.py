@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from .pipeline import PipelineResult, SmaComparisonResult
+from .pipeline import STRATEGY_LABELS, ComparisonResult, PipelineResult
 
 
 def print_summary(result: PipelineResult, capital: float) -> None:
@@ -81,38 +81,40 @@ def save_chart(result: PipelineResult, report_dir: str, filename: str = "run_sum
     return out_path
 
 
-def print_sma_comparison(result: SmaComparisonResult) -> None:
-    print("\n=== Strategy Comparison: SMA Crossover vs Rule+ML Strategy ===")
-    print(f"{'Metric':<16}{'SMA Crossover':>16}{'Rule+ML Strategy':>19}")
+def print_strategy_comparison(result: ComparisonResult) -> None:
+    names = list(result.metrics)
+    labels = [STRATEGY_LABELS.get(name, name) for name in names]
 
-    def row(label: str, sma_value: float, strategy_value: float, as_pct: bool) -> None:
-        if as_pct:
-            print(f"{label:<16}{sma_value:>16.2%}{strategy_value:>19.2%}")
-        else:
-            print(f"{label:<16}{sma_value:>16.2f}{strategy_value:>19.2f}")
+    print("\n=== Strategy Comparison ===")
+    header = f"{'Metric':<16}" + "".join(f"{label:>20}" for label in labels)
+    print(header)
 
-    sma, strat = result.sma_metrics, result.strategy_metrics
-    row("Total return", sma.total_return, strat.total_return, True)
-    row("CAGR", sma.cagr, strat.cagr, True)
-    row("Sharpe", sma.sharpe, strat.sharpe, False)
-    row("Max drawdown", sma.max_drawdown, strat.max_drawdown, True)
-    row("Win rate", sma.win_rate, strat.win_rate, True)
+    def row(label: str, values: list[float], as_pct: bool) -> None:
+        fmt = "{:>20.2%}" if as_pct else "{:>20.2f}"
+        print(f"{label:<16}" + "".join(fmt.format(v) for v in values))
 
-    if sma.total_return > strat.total_return:
-        print("\nSMA crossover outperformed the rule+ML strategy over this backtest window.")
-    else:
-        print("\nThe rule+ML strategy outperformed SMA crossover over this backtest window.")
+    metrics_list = [result.metrics[name] for name in names]
+    row("Total return", [m.total_return for m in metrics_list], True)
+    row("CAGR", [m.cagr for m in metrics_list], True)
+    row("Sharpe", [m.sharpe for m in metrics_list], False)
+    row("Max drawdown", [m.max_drawdown for m in metrics_list], True)
+    row("Win rate", [m.win_rate for m in metrics_list], True)
+
+    best_name = max(names, key=lambda name: result.metrics[name].total_return)
+    print(f"\nBest total return over this backtest window: {STRATEGY_LABELS.get(best_name, best_name)}")
 
 
-def save_sma_comparison_chart(result: SmaComparisonResult, report_dir: str, filename: str = "sma_comparison.png") -> str:
+def save_strategy_comparison_chart(
+    result: ComparisonResult, report_dir: str, filename: str = "strategy_comparison.png"
+) -> str:
     Path(report_dir).mkdir(parents=True, exist_ok=True)
     out_path = str(Path(report_dir) / filename)
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.plot(result.sma_equity_curve, label="SMA Crossover")
-    ax.plot(result.strategy_equity_curve, label="Rule+ML Strategy")
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    for name, curve in result.equity_curves.items():
+        ax.plot(curve, label=STRATEGY_LABELS.get(name, name))
     ax.set_title("Equity Curve Comparison")
-    ax.set_xlabel("Trading day (index - the two backtests may span slightly different date ranges)")
+    ax.set_xlabel("Trading day (index - backtests may span slightly different date ranges)")
     ax.set_ylabel("Equity ($)")
     ax.legend()
 

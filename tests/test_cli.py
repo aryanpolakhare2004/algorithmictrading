@@ -104,7 +104,7 @@ def test_train_command_dispatches_with_parsed_tickers(monkeypatch):
     assert captured["tickers"] == ["AAPL", "MSFT"]
 
 
-def test_simulate_sma_dispatches_with_parsed_tickers_and_capital(monkeypatch):
+def test_compare_strategies_dispatches_with_parsed_tickers_and_capital(monkeypatch):
     captured = {}
 
     def _metrics(total_return):
@@ -113,33 +113,61 @@ def test_simulate_sma_dispatches_with_parsed_tickers_and_capital(monkeypatch):
         )
 
     fake_comparison = types.SimpleNamespace(
-        sma_metrics=_metrics(0.1),
-        sma_equity_curve=[10000, 11000],
-        strategy_metrics=_metrics(0.2),
-        strategy_equity_curve=[10000, 12000],
+        metrics={"rule_ml": _metrics(0.2), "sma": _metrics(0.1)},
+        equity_curves={"rule_ml": [10000, 12000], "sma": [10000, 11000]},
     )
 
-    def fake_run_sma_comparison(settings, capital, tickers):
+    def fake_run_strategy_comparison(settings, capital, tickers, strategy_names):
         captured["capital"] = capital
         captured["tickers"] = tickers
+        captured["strategy_names"] = strategy_names
         return fake_comparison
 
     monkeypatch.setattr(cli, "load_settings", _fake_settings)
-    monkeypatch.setattr(cli, "run_sma_comparison", fake_run_sma_comparison)
-    monkeypatch.setattr(cli, "print_sma_comparison", lambda comparison: None)
-    monkeypatch.setattr(cli, "save_sma_comparison_chart", lambda comparison, report_dir: "reports/sma_comparison.png")
+    monkeypatch.setattr(cli, "run_strategy_comparison", fake_run_strategy_comparison)
+    monkeypatch.setattr(cli, "print_strategy_comparison", lambda comparison: None)
+    monkeypatch.setattr(cli, "save_strategy_comparison_chart", lambda comparison, report_dir: "reports/strategy_comparison.png")
 
-    cli.main(["simulate-sma", "--capital", "2000", "--tickers", "aapl,ko"])
+    cli.main(["compare-strategies", "--capital", "2000", "--tickers", "aapl,ko"])
 
     assert captured["capital"] == 2000.0
     assert captured["tickers"] == ["AAPL", "KO"]
+    assert captured["strategy_names"] is None
 
 
-def test_simulate_sma_rejects_non_positive_capital(monkeypatch, capsys):
+def test_compare_strategies_parses_strategies_list(monkeypatch):
+    captured = {}
+
+    fake_comparison = types.SimpleNamespace(metrics={}, equity_curves={})
+
+    def fake_run_strategy_comparison(settings, capital, tickers, strategy_names):
+        captured["strategy_names"] = strategy_names
+        return fake_comparison
+
+    monkeypatch.setattr(cli, "load_settings", _fake_settings)
+    monkeypatch.setattr(cli, "run_strategy_comparison", fake_run_strategy_comparison)
+    monkeypatch.setattr(cli, "print_strategy_comparison", lambda comparison: None)
+    monkeypatch.setattr(cli, "save_strategy_comparison_chart", lambda comparison, report_dir: "reports/strategy_comparison.png")
+
+    cli.main(["compare-strategies", "--capital", "2000", "--strategies", "sma,buy_hold"])
+
+    assert captured["strategy_names"] == ["sma", "buy_hold"]
+
+
+def test_compare_strategies_rejects_unknown_strategy_name(monkeypatch, capsys):
     monkeypatch.setattr(cli, "load_settings", _fake_settings)
 
     with pytest.raises(SystemExit):
-        cli.main(["simulate-sma", "--capital", "0"])
+        cli.main(["compare-strategies", "--capital", "2000", "--strategies", "not_a_real_strategy"])
+
+    assert "Unknown strategy name" in capsys.readouterr().err
+
+
+def test_compare_strategies_rejects_non_positive_capital(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "load_settings", _fake_settings)
+
+    with pytest.raises(SystemExit):
+        cli.main(["compare-strategies", "--capital", "0"])
 
     assert "must be positive" in capsys.readouterr().err
 
