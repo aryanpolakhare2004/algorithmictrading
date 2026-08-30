@@ -7,6 +7,9 @@ strategy historically, forecasts near-term prices, and can advance a forward
 paper-trading portfolio day by day - all without needing a broker account.
 It's available both as a CLI and as a Flask web interface (dashboard + JSON API).
 
+New here? See **[GUIDE.md](GUIDE.md)** for a full walkthrough, or run
+`./setup.ps1` (PowerShell) for a guided first-time setup.
+
 ## How it works
 
 1. **Screen** - pulls historical price data (via `yfinance`) for a universe
@@ -25,7 +28,10 @@ It's available both as a CLI and as a Flask web interface (dashboard + JSON API)
    enough history or the optimizer can't find a solution.
 5. **Simulate (backtest)** - replays the strategy over trailing historical
    data with your starting capital to produce CAGR, Sharpe ratio, max
-   drawdown, and win rate.
+   drawdown, and win rate. A stop-loss, a per-position budget cap, and a
+   max-drawdown circuit breaker (`algotrading/risk.py`) are applied
+   identically here and in the live/paper-trading engines - see "Risk
+   controls" below.
 6. **Predict (forecast)** - fits a short-horizon ARIMA forecast per candidate
    to estimate near-term price direction.
 7. **Simulate (paper trade)** - optionally advances a persisted forward
@@ -82,19 +88,44 @@ report is how you check. The trained model is saved to `.cache/ml_model.joblib`
 and picked up automatically by `run`; without a trained model, `run` falls
 back to rule-based-only signals.
 
-### Comparing against a simpler strategy
+### Risk controls
 
-Backtests a classic SMA crossover ("golden cross" buy / "death cross" sell,
-equal-weighted, no screener/ML) side by side with the main rule+ML strategy
-over the same universe/capital/history, so you can see whether the extra
-machinery is actually earning its keep:
+Every engine (backtest, paper trading, and every strategy in
+`algotrading/strategies/`) applies the same three checks from
+`algotrading/risk.py`:
+
+- **Stop-loss** - force-sells a position that's dropped `stop_loss_pct`
+  below its cost basis, even if the strategy's own signal says otherwise.
+- **Max-drawdown circuit breaker** - pauses opening *new* positions while
+  equity is `max_drawdown_pct` below its peak (existing positions are still
+  managed normally); re-arms automatically once equity recovers.
+- **Per-position cap** - no single position may exceed `max_position_pct` of
+  current total equity, regardless of what the allocator/optimizer wants.
+
+Tune these under the `risk:` section in `config/settings.yaml`. The
+buy-and-hold baseline deliberately skips all three - the point of that one
+is to show the fully passive, unmanaged case.
+
+### Comparing strategies
+
+Backtests any combination of five strategies side by side over the same
+universe/capital/history, so you can see whether the extra machinery (rule
+scoring, ML confirmation, portfolio optimization) is actually earning its
+keep versus something simpler:
 
 ```
-./.venv/Scripts/python -m algotrading simulate-sma --capital 10000
+./.venv/Scripts/python -m algotrading compare-strategies --capital 10000
 ```
 
-Prints both strategies' total return, CAGR, Sharpe, max drawdown, and win
-rate, and saves an equity-curve comparison chart to `reports/sma_comparison.png`.
+- `rule_ml` - the main strategy (screening, rule+ML signals, mean-variance allocation)
+- `sma` - classic SMA crossover ("golden cross" / "death cross")
+- `buy_hold` - equal-weight buy on day one, hold, no trading at all
+- `momentum` - periodic rotation into the top-N tickers by trailing momentum
+- `mean_reversion` - pure RSI contrarian (buy oversold, sell on a bounce)
+
+Add `--strategies sma,buy_hold` to compare only a subset. Prints each
+strategy's total return, CAGR, Sharpe, max drawdown, and win rate, and saves
+an equity-curve comparison chart to `reports/strategy_comparison.png`.
 
 ## Usage — Web interface (Flask)
 
@@ -114,9 +145,10 @@ curl -X POST http://127.0.0.1:5000/api/run \
 ## Configuration
 
 Default universe, screener thresholds, signal thresholds, forecast horizon,
-backtest lookback window, and portfolio-optimization settings
-(`optimization_lookback_days`, `max_weight_per_position`) are all set in
-`config/settings.yaml`.
+backtest lookback window, portfolio-optimization settings
+(`optimization_lookback_days`, `max_weight_per_position`), risk controls
+(`risk:`), and alternative-strategy parameters (`strategies:`) are all set
+in `config/settings.yaml`.
 
 ## Tests
 
@@ -131,8 +163,11 @@ backtest lookback window, and portfolio-optimization settings
 - `algotrading/models/` - signals, ML signal confirmation, mean-variance
   portfolio optimization, capital allocation, price forecasting
 - `algotrading/backtest/` - portfolio bookkeeping, metrics, backtest engine
-- `algotrading/strategies/` - alternative strategies (SMA crossover) for
-  comparison against the main rule+ML strategy
+- `algotrading/strategies/` - alternative strategies (SMA crossover, buy &
+  hold, momentum rotation, mean-reversion) for comparison against the main
+  rule+ML strategy
+- `algotrading/risk.py` - shared stop-loss / max-drawdown / position-cap
+  checks used by every engine and strategy
 - `algotrading/papertrade/` - persisted forward paper-trading engine
 - `algotrading/web/` - Flask app (HTML dashboard + JSON API)
 - `algotrading/pipeline.py` - orchestrates the full run
@@ -144,8 +179,9 @@ This started as a rule-based MVP; the signal, forecast, and allocation
 modules are all deliberately isolated so they can be swapped for or combined
 with more sophisticated approaches (an ML classifier is already wired in as
 a confirmation filter - see `algotrading/models/ml_signals.py`) without
-changing the rest of the pipeline. Still missing before this would be
-appropriate for real money: position-level risk controls (stop-losses,
-volatility-based sizing, max-drawdown limits), a broader/rotating training
-universe, and validation across multiple out-of-sample time windows rather
-than a single train/test split.
+changing the rest of the pipeline. Basic risk controls (stop-loss,
+max-drawdown circuit breaker, per-position cap) are now in place. Still
+missing before this would be appropriate for real money: a broader/rotating
+ML training universe, and validation across multiple out-of-sample time
+windows rather than a single train/test split - see **GUIDE.md** for the
+full "is this ready for real money" discussion.
