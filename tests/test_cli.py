@@ -79,18 +79,33 @@ def test_run_defaults_to_empty_tickers_when_not_provided(monkeypatch):
     assert captured["tickers"] == []
 
 
-def test_train_command_dispatches_with_parsed_tickers(monkeypatch):
-    captured = {}
-
-    fake_report = types.SimpleNamespace(
-        train_accuracy=0.6,
-        test_accuracy=0.55,
-        baseline_accuracy=0.5,
-        balanced_accuracy=0.55,
-        train_test_gap=0.05,
+def _fake_fold_report(train_accuracy=0.6, test_accuracy=0.55, baseline_accuracy=0.5, balanced_accuracy=0.55, train_test_gap=0.05):
+    return types.SimpleNamespace(
+        train_accuracy=train_accuracy,
+        test_accuracy=test_accuracy,
+        baseline_accuracy=baseline_accuracy,
+        balanced_accuracy=balanced_accuracy,
+        train_test_gap=train_test_gap,
         confusion=[[10, 5], [4, 11]],
         precision_recall_f1=([0.6, 0.6], [0.6, 0.6], [0.6, 0.6], [15, 15]),
     )
+
+
+def _fake_walk_forward_report(fold_reports=None, mean_test_accuracy=0.55, std_test_accuracy=0.02, mean_baseline_accuracy=0.5, mean_balanced_accuracy=0.55, mean_train_test_gap=0.05):
+    return types.SimpleNamespace(
+        fold_reports=fold_reports if fold_reports is not None else [_fake_fold_report()],
+        mean_test_accuracy=mean_test_accuracy,
+        std_test_accuracy=std_test_accuracy,
+        mean_baseline_accuracy=mean_baseline_accuracy,
+        mean_balanced_accuracy=mean_balanced_accuracy,
+        mean_train_test_gap=mean_train_test_gap,
+    )
+
+
+def test_train_command_dispatches_with_parsed_tickers(monkeypatch):
+    captured = {}
+
+    fake_report = _fake_walk_forward_report()
 
     def fake_train_ml_model(settings, tickers):
         captured["tickers"] = tickers
@@ -173,14 +188,11 @@ def test_compare_strategies_rejects_non_positive_capital(monkeypatch, capsys):
 
 
 def test_train_report_warns_when_below_baseline_and_overfit(capsys):
-    report = types.SimpleNamespace(
-        train_accuracy=0.9,
-        test_accuracy=0.5,
-        baseline_accuracy=0.55,
-        balanced_accuracy=0.5,
-        train_test_gap=0.4,
-        confusion=[[10, 5], [4, 11]],
-        precision_recall_f1=([0.5, 0.5], [0.5, 0.5], [0.5, 0.5], [15, 15]),
+    report = _fake_walk_forward_report(
+        fold_reports=[_fake_fold_report(train_accuracy=0.9, test_accuracy=0.5, baseline_accuracy=0.55, train_test_gap=0.4)],
+        mean_test_accuracy=0.5,
+        mean_baseline_accuracy=0.55,
+        mean_train_test_gap=0.4,
     )
 
     cli._print_training_report(report)
@@ -188,3 +200,15 @@ def test_train_report_warns_when_below_baseline_and_overfit(capsys):
     out = capsys.readouterr().out
     assert "below the majority-class baseline" in out
     assert "overfitting" in out
+
+
+def test_train_report_notes_high_variance_across_folds(capsys):
+    report = _fake_walk_forward_report(
+        fold_reports=[_fake_fold_report(test_accuracy=0.4), _fake_fold_report(test_accuracy=0.7)],
+        std_test_accuracy=0.15,
+    )
+
+    cli._print_training_report(report)
+
+    out = capsys.readouterr().out
+    assert "varies notably across time windows" in out

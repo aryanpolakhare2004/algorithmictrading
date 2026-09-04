@@ -51,6 +51,16 @@ class EvaluationReport:
     precision_recall_f1: tuple
 
 
+@dataclass
+class WalkForwardReport:
+    fold_reports: list[EvaluationReport]
+    mean_test_accuracy: float
+    std_test_accuracy: float
+    mean_baseline_accuracy: float
+    mean_balanced_accuracy: float
+    mean_train_test_gap: float
+
+
 def extract_features(df: pd.DataFrame) -> pd.DataFrame:
     """Builds the scale-free feature set from an indicator-augmented OHLCV frame.
 
@@ -114,6 +124,74 @@ def chronological_split(
         test_frames[ticker] = df.iloc[cutoff:]
 
     return train_frames, test_frames
+
+
+def walk_forward_splits(
+    indicator_frames: dict[str, pd.DataFrame], horizon_days: int, n_windows: int, fold_test_frac: float
+) -> list[tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]]:
+    """Expanding-window walk-forward splits: fold i trains on everything up to
+    that point and tests on the next fold_test_frac slice, so the whole
+    dataset (after an initial seed window) gets tested exactly once, in
+    chronological order, across n_windows non-overlapping folds. Same
+    horizon_days buffer as chronological_split - no label ever peeks past its
+    fold's train/test boundary.
+    """
+    splits = []
+    # Computed once and shared between adjacent folds (boundaries[i+1] is both
+    # fold i's test-end and fold i+1's train-end) so there's no floating-point
+    # drift between two independently-computed values that should be identical.
+    boundaries = [1 - (n_windows - i) * fold_test_frac for i in range(n_windows + 1)]
+
+    for i in range(n_windows):
+        train_frac = boundaries[i]
+        test_frac_end = boundaries[i + 1]
+
+        train_frames = {}
+        test_frames = {}
+        for ticker, df in indicator_frames.items():
+            n = len(df)
+            train_cutoff = int(n * train_frac)
+            test_cutoff = int(n * test_frac_end)
+            if train_cutoff - horizon_days < 1 or test_cutoff <= train_cutoff:
+                continue
+            train_frames[ticker] = df.iloc[: max(train_cutoff - horizon_days, 0)]
+            test_frames[ticker] = df.iloc[train_cutoff:test_cutoff]
+
+        splits.append((train_frames, test_frames))
+
+    return splits
+
+
+def evaluate_walk_forward(
+    indicator_frames: dict[str, pd.DataFrame], horizon_days: int, n_windows: int, fold_test_frac: float
+) -> WalkForwardReport:
+    """Trains and evaluates a fresh model on each walk-forward fold, so
+    performance is checked across multiple chronological periods instead of
+    trusting a single lucky/unlucky split."""
+    fold_reports = []
+
+    for train_frames, test_frames in walk_forward_splits(indicator_frames, horizon_days, n_windows, fold_test_frac):
+        x_train, y_train = build_dataset(train_frames, horizon_days)
+        x_test, y_test = build_dataset(test_frames, horizon_days)
+        if x_train.empty or x_test.empty or y_train.nunique() < 2:
+            continue
+        model = train_model(x_train, y_train)
+        fold_reports.append(evaluate(model, x_train, y_train, x_test, y_test))
+
+    if not fold_reports:
+        raise ValueError(
+            "Not enough history to run walk-forward validation - widen the universe/history_period or reduce n_windows."
+        )
+
+    test_accs = [r.test_accuracy for r in fold_reports]
+    return WalkForwardReport(
+        fold_reports=fold_reports,
+        mean_test_accuracy=float(np.mean(test_accs)),
+        std_test_accuracy=float(np.std(test_accs)),
+        mean_baseline_accuracy=float(np.mean([r.baseline_accuracy for r in fold_reports])),
+        mean_balanced_accuracy=float(np.mean([r.balanced_accuracy for r in fold_reports])),
+        mean_train_test_gap=float(np.mean([r.train_test_gap for r in fold_reports])),
+    )
 
 
 def train_model(x_train: pd.DataFrame, y_train: pd.Series) -> RandomForestClassifier:

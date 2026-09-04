@@ -41,23 +41,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _print_training_report(report) -> None:
-    print("\n=== ML Signal Model Training ===")
-    print(f"Train accuracy:      {report.train_accuracy:.2%}")
-    print(f"Test accuracy:       {report.test_accuracy:.2%}")
-    print(f"Majority baseline:   {report.baseline_accuracy:.2%}")
-    print(f"Balanced accuracy:   {report.balanced_accuracy:.2%}")
-    print(f"Train-test gap:      {report.train_test_gap:+.2%}")
-    print(f"Confusion matrix (rows=actual down/up, cols=predicted down/up):\n{report.confusion}")
+    print("\n=== ML Signal Model Training (walk-forward validation) ===")
+    print(f"{'Fold':<6}{'Train Acc':>11}{'Test Acc':>10}{'Baseline':>10}{'Balanced':>10}{'Gap':>9}")
+    for i, r in enumerate(report.fold_reports, start=1):
+        print(
+            f"{i:<6}{r.train_accuracy:>11.2%}{r.test_accuracy:>10.2%}{r.baseline_accuracy:>10.2%}"
+            f"{r.balanced_accuracy:>10.2%}{r.train_test_gap:>+9.2%}"
+        )
 
-    precision, recall, f1, _ = report.precision_recall_f1
-    print(f"Precision (down/up): {precision[0]:.2%} / {precision[1]:.2%}")
-    print(f"Recall (down/up):    {recall[0]:.2%} / {recall[1]:.2%}")
-    print(f"F1 (down/up):        {f1[0]:.2%} / {f1[1]:.2%}")
+    print(f"\nMean test accuracy:     {report.mean_test_accuracy:.2%} (std {report.std_test_accuracy:.2%} across {len(report.fold_reports)} folds)")
+    print(f"Mean majority baseline: {report.mean_baseline_accuracy:.2%}")
+    print(f"Mean balanced accuracy: {report.mean_balanced_accuracy:.2%}")
+    print(f"Mean train-test gap:    {report.mean_train_test_gap:+.2%}")
 
-    if report.test_accuracy < report.baseline_accuracy:
-        print("\nWarning: test accuracy is below the majority-class baseline - this model is not adding signal yet.")
-    if report.train_test_gap > 0.15:
-        print("\nWarning: large train-test gap suggests overfitting - consider a smaller/simpler model or more data.")
+    if report.mean_test_accuracy < report.mean_baseline_accuracy:
+        print("\nWarning: mean test accuracy across folds is below the majority-class baseline - this model is not adding signal yet.")
+    if report.mean_train_test_gap > 0.15:
+        print("\nWarning: large average train-test gap suggests overfitting - consider a smaller/simpler model or more data.")
+    if report.std_test_accuracy > 0.05:
+        print("\nNote: test accuracy varies notably across time windows - performance isn't consistent across periods.")
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -116,6 +116,57 @@ def test_predict_direction_returns_none_when_features_missing():
     assert confidence is None
 
 
+def test_walk_forward_splits_produces_expanding_non_overlapping_folds():
+    horizon = 5
+    n = 200
+    n_windows = 4
+    fold_test_frac = 0.2
+    original = _learnable_frame(n, horizon, seed=3)
+    frames = {"AAPL": original}
+
+    splits = ml_signals.walk_forward_splits(
+        frames, horizon_days=horizon, n_windows=n_windows, fold_test_frac=fold_test_frac
+    )
+    assert len(splits) == n_windows
+
+    prev_test_end = None
+    for train_frames, test_frames in splits:
+        train_df = train_frames["AAPL"]
+        test_df = test_frames["AAPL"]
+        assert train_df.index.max() < test_df.index.min()
+        if prev_test_end is not None:
+            assert test_df.index[0] > prev_test_end  # folds move forward in time, never overlap
+        prev_test_end = test_df.index[-1]
+
+    # Each successive fold trains on at least as much history as the last.
+    train_lengths = [len(train_frames["AAPL"]) for train_frames, _ in splits]
+    assert train_lengths == sorted(train_lengths)
+
+
+def test_evaluate_walk_forward_returns_per_fold_and_aggregate_stats():
+    horizon = 5
+    frames = {
+        "AAPL": _learnable_frame(300, horizon, seed=20),
+        "MSFT": _learnable_frame(300, horizon, seed=21),
+    }
+
+    report = ml_signals.evaluate_walk_forward(frames, horizon_days=horizon, n_windows=4, fold_test_frac=0.15)
+
+    assert len(report.fold_reports) == 4
+    assert report.mean_test_accuracy > report.mean_baseline_accuracy
+    assert 0.0 <= report.mean_balanced_accuracy <= 1.0
+    assert report.std_test_accuracy >= 0.0
+
+
+def test_evaluate_walk_forward_raises_when_no_fold_has_enough_data():
+    frames = {"AAPL": _learnable_frame(10, horizon=5, seed=4)}
+    try:
+        ml_signals.evaluate_walk_forward(frames, horizon_days=5, n_windows=4, fold_test_frac=0.2)
+        assert False, "expected a ValueError"
+    except ValueError:
+        pass
+
+
 def test_combine_with_ml_requires_agreement():
     assert combine_with_ml("buy", "up") == "buy"
     assert combine_with_ml("buy", "down") == "hold"

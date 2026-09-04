@@ -50,10 +50,13 @@ class PipelineResult:
     ml_model_loaded: bool
 
 
-def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.EvaluationReport:
-    """Fetches history, builds the chronological train/test split, trains the
-    ML direction classifier, saves it, and returns the evaluation diagnostics."""
-    universe = tickers or settings["default_universe"]
+def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.WalkForwardReport:
+    """Fetches history for the (broader, training-only) universe, validates the
+    model via expanding-window walk-forward folds across multiple chronological
+    periods, then trains one final production model on all available data
+    (walk-forward already checked that this model/hyperparams generalize across
+    time - the final model doesn't need its own held-out slice) and saves it."""
+    universe = tickers or settings["ml_training_universe"]
 
     history = get_universe_history(
         universe, settings["history_period"], settings["history_interval"], settings["cache_dir"]
@@ -61,27 +64,25 @@ def train_ml_model(settings: dict, tickers: list[str]) -> ml_signals.EvaluationR
     indicator_frames = {ticker: add_indicators(df) for ticker, df in history.items() if len(df) >= 60}
 
     horizon_days = settings["forecast_horizon_days"]
-    train_frames, test_frames = ml_signals.chronological_split(
-        indicator_frames, horizon_days=horizon_days, test_frac=settings["ml_test_frac"]
+    report = ml_signals.evaluate_walk_forward(
+        indicator_frames,
+        horizon_days=horizon_days,
+        n_windows=settings["ml_walk_forward_windows"],
+        fold_test_frac=settings["ml_test_frac"],
     )
 
-    x_train, y_train = ml_signals.build_dataset(train_frames, horizon_days)
-    x_test, y_test = ml_signals.build_dataset(test_frames, horizon_days)
-
-    if x_train.empty or x_test.empty:
-        raise ValueError("Not enough history to build a train/test split - widen the universe or history_period.")
-
-    model = ml_signals.train_model(x_train, y_train)
-    report = ml_signals.evaluate(model, x_train, y_train, x_test, y_test)
+    x_all, y_all = ml_signals.build_dataset(indicator_frames, horizon_days)
+    final_model = ml_signals.train_model(x_all, y_all)
 
     ml_signals.save_model(
         settings["ml_model_path"],
-        model,
+        final_model,
         metadata={
             "universe": universe,
             "horizon_days": horizon_days,
-            "train_rows": len(x_train),
-            "test_rows": len(x_test),
+            "rows": len(x_all),
+            "walk_forward_windows": settings["ml_walk_forward_windows"],
+            "mean_test_accuracy": report.mean_test_accuracy,
         },
     )
 

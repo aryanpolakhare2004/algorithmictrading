@@ -88,27 +88,42 @@ See section 6 below.
 ```
 
 This fits a `RandomForestClassifier` to predict each stock's 5-day-ahead
-direction, using a **chronological** train/test split (never random - a
-random split would leak future information into training) and deliberately
-conservative hyperparameters. It prints a diagnostics report:
+direction, trained by default on a broader 40-ticker `ml_training_universe`
+(`config/settings.yaml`) than the smaller default screening universe, with
+deliberately conservative hyperparameters. Crucially, it's validated via
+**expanding-window walk-forward cross-validation**
+(`ml_walk_forward_windows`, default 4 folds) instead of one train/test split:
+fold 1 trains on the earliest slice of history and tests on the next slice;
+fold 2 trains on everything up through fold 1's test period and tests on the
+slice after that; and so on. Every fold's test period is a chronological
+slice the model has never trained on. It prints a diagnostics report:
 
 ```
-Train accuracy:      61.47%
-Test accuracy:       51.42%
-Majority baseline:   54.58%
-Balanced accuracy:   52.11%
-Train-test gap:      +10.05%
+Fold    Train Acc  Test Acc  Baseline  Balanced      Gap
+1          73.01%    52.24%    53.42%    52.14%  +20.77%
+2          61.26%    44.97%    53.86%    47.61%  +16.29%
+3          59.15%    48.92%    51.26%    48.94%  +10.23%
+4          58.64%    49.64%    52.37%    50.18%   +9.00%
+
+Mean test accuracy:     48.94% (std 2.60% across 4 folds)
+Mean majority baseline: 52.73%
+Mean balanced accuracy: 49.72%
+Mean train-test gap:    +14.07%
 ```
 
 **Read this honestly.** A model is only worth trusting if:
 
-1. **Test accuracy beats the majority baseline** (the accuracy you'd get by
-   always guessing the more common class). If it doesn't, the CLI prints an
-   explicit warning - and it means the model isn't adding predictive value
-   yet, no matter how good the numbers *feel*.
-2. **The train-test gap is small.** A model with 90% train accuracy and 55%
-   test accuracy hasn't learned something useful - it's memorized noise in
-   the training set. The CLI warns above a 15-point gap.
+1. **Mean test accuracy beats the mean majority baseline** (the accuracy
+   you'd get by always guessing the more common class). If it doesn't, the
+   CLI prints an explicit warning - and it means the model isn't adding
+   predictive value yet, no matter how good the numbers *feel*.
+2. **The mean train-test gap is small.** A model with 90% train accuracy and
+   55% test accuracy hasn't learned something useful - it's memorized noise
+   in the training set. The CLI warns above a 15-point gap.
+3. **Performance is consistent across folds**, not just good on average. A
+   model that scores 70% on fold 1 and 35% on fold 3 got lucky/unlucky on a
+   particular period, not something you can rely on going forward - the CLI
+   notes this when the standard deviation across folds exceeds 5 points.
 
 It is completely normal, on the default settings, for this to print the
 "below baseline" warning. That's the point of showing you this report
@@ -118,9 +133,12 @@ useful as a disagreement filter even when its standalone accuracy is
 mediocre - but you should know that's the situation, not assume it's a
 crystal ball.
 
-Once trained, the model is saved to `.cache/ml_model.joblib` and picked up
-automatically by every future `run`. Delete that file (or just don't train
-one) to fall back to pure rule-based signals.
+After walk-forward validation, one **final model is trained on all available
+data** (not held back for a test set) and saved to `.cache/ml_model.joblib`,
+picked up automatically by every future `run` - the walk-forward folds above
+already told you whether this model/hyperparameter choice generalizes across
+time, so the deployed model doesn't need its own separate holdout. Delete the
+saved file (or just don't train one) to fall back to pure rule-based signals.
 
 ## 4. Comparing strategies
 
@@ -190,15 +208,15 @@ fresh.
 
 Not yet. Specifically:
 
-- The ML classifier is trained on one lookback window with one chronological
-  split - it hasn't been validated across multiple out-of-sample periods, so
-  there's no evidence it generalizes beyond the window it was tested on.
-- The training universe is small and fixed (whatever tickers you pass, or
-  the 20-ticker default) - a real system would want a broader, periodically
-  refreshed universe.
 - No transaction costs, slippage, or realistic execution modeling - a
   backtest assumes you get exactly the day's closing price for every trade.
-- Backtests, however careful, are not proof of future performance.
+- No live broker integration - paper trading uses real market data but never
+  places a real order.
+- The ML training universe (40 tickers by default) is still fixed and
+  US-large-cap-heavy, not a periodically refreshed, broader universe like a
+  full index.
+- Backtests, however careful - and however honestly validated via
+  walk-forward cross-validation - are not proof of future performance.
 
 Use this as a serious learning/research tool and a paper-trading sandbox,
 not as an unattended real-money system.

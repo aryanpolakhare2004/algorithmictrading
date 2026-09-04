@@ -81,12 +81,20 @@ above):
 ./.venv/Scripts/python -m algotrading train
 ```
 
-This prints train/test accuracy, a majority-class baseline, balanced
-accuracy, and the train-test gap, and warns if the model doesn't beat the
-baseline or looks overfit - useful signal quality is not guaranteed, and this
-report is how you check. The trained model is saved to `.cache/ml_model.joblib`
-and picked up automatically by `run`; without a trained model, `run` falls
-back to rule-based-only signals.
+By default this trains on a broader `ml_training_universe` (40 tickers,
+`config/settings.yaml`) than the smaller default screening universe, and
+validates via **expanding-window walk-forward cross-validation**
+(`ml_walk_forward_windows` folds, each testing on a chronological slice never
+seen in that fold's training) rather than a single train/test split - so you
+see whether performance holds up consistently across multiple time periods,
+not just one lucky/unlucky split. It prints each fold's accuracy plus mean/std
+across folds, and warns if the mean doesn't beat the baseline, looks overfit,
+or varies a lot fold to fold - useful signal quality is not guaranteed, and
+this report is how you check. The final model saved to `.cache/ml_model.joblib`
+(picked up automatically by `run`) is then trained on *all* available data,
+since walk-forward already validated that the model/hyperparameters
+generalize across time. Without a trained model, `run` falls back to
+rule-based-only signals.
 
 ### Risk controls
 
@@ -147,8 +155,9 @@ curl -X POST http://127.0.0.1:5000/api/run \
 Default universe, screener thresholds, signal thresholds, forecast horizon,
 backtest lookback window, portfolio-optimization settings
 (`optimization_lookback_days`, `max_weight_per_position`), risk controls
-(`risk:`), and alternative-strategy parameters (`strategies:`) are all set
-in `config/settings.yaml`.
+(`risk:`), alternative-strategy parameters (`strategies:`), and the ML
+training universe/walk-forward window count (`ml_training_universe`,
+`ml_walk_forward_windows`) are all set in `config/settings.yaml`.
 
 ## Tests
 
@@ -180,8 +189,10 @@ modules are all deliberately isolated so they can be swapped for or combined
 with more sophisticated approaches (an ML classifier is already wired in as
 a confirmation filter - see `algotrading/models/ml_signals.py`) without
 changing the rest of the pipeline. Basic risk controls (stop-loss,
-max-drawdown circuit breaker, per-position cap) are now in place. Still
-missing before this would be appropriate for real money: a broader/rotating
-ML training universe, and validation across multiple out-of-sample time
-windows rather than a single train/test split - see **GUIDE.md** for the
-full "is this ready for real money" discussion.
+max-drawdown circuit breaker, per-position cap) are in place, the ML model
+trains on a broader 40-ticker universe, and it's validated via
+expanding-window walk-forward cross-validation rather than a single
+train/test split. Still missing before this would be appropriate for real
+money: no transaction costs/slippage modeling, and no live broker
+integration - see **GUIDE.md** for the full "is this ready for real money"
+discussion.

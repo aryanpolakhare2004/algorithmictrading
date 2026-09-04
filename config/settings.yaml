@@ -51,8 +51,57 @@ report_dir: "reports"
 
 # ML signal confirmation (python -m algotrading train). The label horizon
 # reuses forecast_horizon_days above - both mean "how many trading days ahead."
+# Training uses expanding-window walk-forward validation: ml_walk_forward_windows
+# folds, each testing on an ml_test_frac slice of the data in chronological
+# order, so performance is checked across multiple periods instead of one split.
 ml_model_path: ".cache/ml_model.joblib"
 ml_test_frac: 0.2
+ml_walk_forward_windows: 4
+
+# Broader universe used for training only (not live screening) when --tickers
+# isn't passed to `train` - more cross-sectional data for a better-generalizing
+# model than the smaller default_universe used for day-to-day screening.
+ml_training_universe:
+  - AAPL
+  - MSFT
+  - GOOGL
+  - AMZN
+  - NVDA
+  - META
+  - JPM
+  - JNJ
+  - PG
+  - XOM
+  - KO
+  - WMT
+  - DIS
+  - V
+  - HD
+  - PFE
+  - CSCO
+  - INTC
+  - T
+  - BA
+  - ADBE
+  - CRM
+  - NFLX
+  - PEP
+  - MRK
+  - ABBV
+  - TMO
+  - COST
+  - MCD
+  - NKE
+  - ORCL
+  - QCOM
+  - TXN
+  - HON
+  - UNH
+  - LIN
+  - AMD
+  - IBM
+  - GE
+  - CAT
 
 # Mean-variance portfolio optimization (models/portfolio_optimizer.py).
 optimization_lookback_days: 126
